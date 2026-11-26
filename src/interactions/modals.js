@@ -15,6 +15,7 @@ const eventCreationRecovery = require('../modules/events/eventCreationRecovery.s
 const registration = require('../modules/registration/registration.service');
 const finance = require('../modules/finance/finance.service');
 const balanceReversal = require('../modules/finance/balanceReversal.service');
+const balanceIssueReport = require('../modules/finance/balanceIssueReport.service');
 const { parseSilver, formatSilver } = require('../utils/silver');
 const { safeSend, baseEmbed } = require('../utils/discord');
 const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interactions');
@@ -32,6 +33,23 @@ function intField(fields, name) {
 }
 
 async function handleModal(interaction) {
+  if (interaction.customId.startsWith('balance_issue:report:')) {
+    const issueType = interaction.customId.split(':')[2];
+    const expectedRaw = interaction.fields.getTextInputValue('expectedBalance').trim();
+    const expectedBalance = expectedRaw ? parseSilver(expectedRaw) : null;
+    const acknowledged = await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral });
+    if (!acknowledged) return null;
+    const report = await balanceIssueReport.createReport({
+      client: interaction.client,
+      userId: interaction.user.id,
+      issueType,
+      details: interaction.fields.getTextInputValue('details'),
+      expectedBalance
+    });
+    return safeEditReply(interaction, {
+      content: `Relato #${report.id} enviado para a staff. Vamos conferir seu histórico de saldo.`
+    });
+  }
   if (interaction.customId.startsWith('guild_cleanup:appeal:')) {
     const campaignId = Number(interaction.customId.split(':')[2]);
     const acknowledged = await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral });

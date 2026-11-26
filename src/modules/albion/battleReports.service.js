@@ -2,6 +2,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('
 const ids = require('../../config/ids');
 const env = require('../../config/env');
 const { estimateVictimBuild } = require('./marketValue.service');
+const { requestAlbionJson } = require('./albionApi.service');
 
 const DEFAULT_GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
@@ -160,20 +161,13 @@ async function fetchEventDetails(eventId, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const apiBase = String(options.apiBase || '').replace(/\/$/, '');
   if (!apiBase) throw new Error('API Albion não informada para recuperar o evento.');
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.eventTimeoutMs || 20000);
-  try {
-    const response = await fetchImpl(`${apiBase}/events/${eventId}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json', 'User-Agent': 'Notag-Discord-Killfeed/1.0' }
-    });
-    if (!response.ok) throw new Error(`API Albion respondeu ${response.status}.`);
-    const event = await response.json();
-    if (!event?.EventId) throw new Error('API Albion retornou um evento inválido.');
-    return event;
-  } finally {
-    clearTimeout(timeout);
-  }
+  const event = await requestAlbionJson(fetchImpl, `${apiBase}/events/${eventId}`, {
+    ...options,
+    timeoutMs: options.eventTimeoutMs || 20000,
+    headers: { 'User-Agent': 'Notag-Discord-Killfeed/1.0' }
+  });
+  if (!event?.EventId) throw new Error('API Albion retornou um evento inválido.');
+  return event;
 }
 
 async function backfillBattleEvents(db, options = {}) {

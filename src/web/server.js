@@ -3,6 +3,7 @@ const http = require('node:http');
 const path = require('node:path');
 const ids = require('../config/ids');
 const env = require('../config/env');
+const { publicBuildInfo } = require('../runtime/buildInfo');
 const fame = require('../modules/albion/fame.service');
 const operationalData = require('../modules/albion/operationalData.service');
 const { baseEmbed, safeSend } = require('../utils/discord');
@@ -1248,6 +1249,7 @@ function createRequestHandler(client, options = {}) {
         return json(res, health.ok ? 200 : 503, {
           status: health.ok ? 'ok' : 'degraded',
           service: 'notag',
+          build: publicBuildInfo(),
           discord: health.discord,
           database: health.database
         }, isProduction);

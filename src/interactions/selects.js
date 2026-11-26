@@ -277,7 +277,18 @@ async function handleSelect(interaction) {
 
   if (scope === 'event' && action === 'join') {
     const role = interaction.values[0];
-    if (eventsRepo.getCustomEventMeta(Number(id)) || eventsRepo.getVisualEventBuildMeta(Number(id))) {
+    const eventId = Number(id);
+    const customMeta = eventsRepo.getCustomEventMeta(eventId);
+    if (role === 'dps' && customMeta?.dps_policy === 'role_free' && eventsRepo.getEvent(eventId)?.content_type === 'roaming') {
+      try {
+        await events.joinEvent(interaction, eventId, role);
+        return interaction.update({ content: 'Você entrou como DPS sem precisar informar arma.', components: [] });
+      } catch (error) {
+        if (!error.message.includes('Nao ha vaga')) throw error;
+        return interaction.update({ content: error.message, components: [] });
+      }
+    }
+    if (customMeta || eventsRepo.getVisualEventBuildMeta(eventId)) {
       const options = events.customEventSlotOptions(Number(id), role, interaction.user.id);
       const choosingDpsWeapon = role === 'dps' && eventsRepo.listCustomEventDpsWeapons(Number(id)).length > 0;
       if (options.length === 0) {
@@ -311,8 +322,9 @@ async function handleSelect(interaction) {
         return interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
       }
     }
+    let slot;
     try {
-      await events.joinCustomEventSlot(interaction, Number(id), role, Number(slotIndex));
+      slot = await events.joinCustomEventSlot(interaction, Number(id), role, Number(slotIndex));
     } catch (error) {
       if (String(error.message || '').includes('vaga')) {
         return interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
@@ -321,7 +333,7 @@ async function handleSelect(interaction) {
     }
     const event = eventsRepo.getEvent(Number(id));
     const isLooter = role === 'dps' && Number(slotIndex) === Number(event?.dps_slots);
-    const label = isLooter ? 'Looter' : `${roleLabel(role)} ${slotIndex}`;
+    const label = isLooter ? 'Looter' : slot.slot_label || `${roleLabel(role)} ${slotIndex}`;
     return interaction.update({ content: `Voce entrou na vaga **${label}**.`, components: [] });
   }
 

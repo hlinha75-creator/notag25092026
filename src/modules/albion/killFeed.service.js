@@ -4,6 +4,7 @@ const { getDatabase } = require('../../database/connection');
 const { estimateCombatValues } = require('./marketValue.service');
 const { backfillBattleEvents, finalizeStaleBattles, recordBattleEvent, syncReportedBattleButtons } = require('./battleReports.service');
 const { recordGuildEncounter } = require('./guildKillboard.service');
+const { requestAlbionJson } = require('./albionApi.service');
 
 const DEFAULT_API_BASE = 'https://gameinfo-ams.albiononline.com/api/gameinfo';
 const LEGACY_AMERICAS_API_BASE = 'https://gameinfo.albiononline.com/api/gameinfo';
@@ -11,7 +12,7 @@ const GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
 const PAGE_SIZE = 51;
 const MAX_PAGES = 20;
 const API_TIMEOUT_MS = 45000;
-const API_RETRIES = 3;
+const API_RETRIES = 5;
 const VENGEANCE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 let polling = false;
 let lastHealthLogAt = 0;
@@ -237,44 +238,16 @@ async function eventPayload(event, type, apiBase = DEFAULT_API_BASE, options = {
   return { embeds: [eventEmbed(event, type, apiBase, valuations), ...participantEmbeds, ...weaponEmbeds], components };
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function fetchPage(fetchImpl, apiBase, offset, options = {}) {
-  const retries = options.retries ?? API_RETRIES;
-  const timeoutMs = options.timeoutMs ?? API_TIMEOUT_MS;
   const url = `${apiBase.replace(/\/$/, '')}/events?limit=${PAGE_SIZE}&offset=${offset}`;
-  let lastError;
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetchImpl(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'User-Agent': 'Notag-Discord-Killfeed/1.0' }
-      });
-      if (!response.ok) {
-        const error = new Error(`API Albion respondeu ${response.status}.`);
-        error.retryable = response.status === 429 || response.status >= 500;
-        throw error;
-      }
-      const body = await response.json();
-      if (!Array.isArray(body)) throw new Error('API Albion retornou um formato inesperado.');
-      return body;
-    } catch (error) {
-      lastError = error;
-      const retryable = error.name === 'AbortError' || error.retryable || error instanceof TypeError;
-      if (!retryable || attempt === retries) break;
-      await (options.waitImpl || wait)(attempt * 1500);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  const detail = lastError?.name === 'AbortError'
-    ? `timeout de ${Math.round(timeoutMs / 1000)}s`
-    : lastError?.message || 'erro desconhecido';
-  throw new Error(`Falha na API Albion após ${retries} tentativa(s): ${detail}`, { cause: lastError });
+  const body = await requestAlbionJson(fetchImpl, url, {
+    ...options,
+    retries: options.retries ?? API_RETRIES,
+    timeoutMs: options.timeoutMs ?? API_TIMEOUT_MS,
+    headers: { 'User-Agent': 'Notag-Discord-Killfeed/1.0' }
+  });
+  if (!Array.isArray(body)) throw new Error('API Albion retornou um formato inesperado.');
+  return body;
 }
 
 async function fetchRecentEvents(options = {}) {

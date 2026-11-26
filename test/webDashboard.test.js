@@ -80,8 +80,11 @@ test('dashboard reconcilia membros, saldos, campanha e rankings', () => {
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u1', 1000)").run();
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u2', 2500)").run();
   db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by) VALUES ('quick_deposit', 'u1', 1000, 0, 1000, 'Teste', 'staff')").run();
-  const campaign = db.prepare("SELECT id FROM campaigns WHERE status = 'open' LIMIT 1").get();
-  db.prepare("INSERT INTO campaign_contributions (campaign_id, user_id, amount, source_type, status, created_by) VALUES (?, 'u1', 500, 'manual', 'approved', 'staff')").run(campaign.id);
+  const campaign = db.prepare(`
+    INSERT INTO campaigns (code, title, goal_amount, status, role_name, created_by)
+    VALUES ('dashboard-test', 'Campanha de teste', 10000, 'open', 'teste', 'staff')
+  `).run();
+  db.prepare("INSERT INTO campaign_contributions (campaign_id, user_id, amount, source_type, status, created_by) VALUES (?, 'u1', 500, 'manual', 'approved', 'staff')").run(campaign.lastInsertRowid);
   db.prepare("INSERT INTO events (event_code, creator_id, title, status, ended_at) VALUES ('EVT-WEB-1', 'staff', 'World Boss', 'approved', CURRENT_TIMESTAMP)").run();
   const eventId = db.prepare("SELECT id FROM events WHERE event_code = 'EVT-WEB-1'").get().id;
   db.prepare("INSERT INTO event_participants (event_id, discord_id, role, calculated_seconds) VALUES (?, 'u1', 'dps', 3600)").run(eventId);

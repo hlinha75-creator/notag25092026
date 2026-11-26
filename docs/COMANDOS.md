@@ -223,6 +223,14 @@ No vencimento, o bot consulta novamente a lista oficial mais recente. Somente qu
 
 Enquanto houver campanha ativa, o mesmo comando mostra o prazo e permite que a staff a cancele.
 
+### `!noguildmember`
+
+Pede a lista atual da guild em CSV, TSV ou TXT com a coluna `Character Name` (tambem aceita a tabela colada na mensagem). Depois compara os nomes com apelido, nome global e usuario do Discord, alem dos vinculos Albion ja cadastrados no bot.
+
+Ao terminar, publica e menciona no canal de inatividade (`1518215036030685214`) todas as pessoas do servidor que nao foram encontradas na lista. Contas de bot sao ignoradas. O envio da lista deve ser feito em ate cinco minutos apos o comando.
+
+Quem executou o comando pode confirmar a expulsão ou cancelar em até cinco minutos. A expulsão exige a permissão **Expulsar membros** e respeita a hierarquia de cargos de quem confirma e do bot. O bot tenta enviar uma DM com o motivo e orienta a procurar a staff para pedir a volta. O resumo informa quantas pessoas foram expulsas e quantas não receberam a DM.
+
 ### `/renomear_canais`
 
 Mostra ou aplica padronizacao de nomes dos canais do bot.

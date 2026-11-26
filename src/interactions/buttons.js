@@ -302,6 +302,12 @@ async function advanceCustomEventWizard(interaction, draftId, next) {
 
 async function handleButton(interaction) {
   const [scope, action, id, extra, detail] = interaction.customId.split(':');
+  if (scope === 'balance_issue' && ['lost', 'gained'].includes(action)) {
+    return showModal(interaction, `balance_issue:report:${action}`, action === 'lost' ? 'Relatar perda de saldo' : 'Relatar ganho de saldo', [
+      textInput('details', 'O que aconteceu?', true, 'Ex: meu saldo diminuiu depois do saque...', TextInputStyle.Paragraph).setMaxLength(1000),
+      textInput('expectedBalance', 'Saldo correto (opcional)', false, 'Ex: 1500000 ou 1.5m').setMaxLength(30)
+    ]);
+  }
   if (pausedButtonScopes.has(scope) || pausedButtonIds.has(interaction.customId)) {
     return pausedFeatureReply(interaction);
   }
@@ -1253,7 +1259,12 @@ async function handleButton(interaction) {
       }
       const customMeta = eventsRepo.getCustomEventMeta(eventId);
       if (customMeta?.dps_policy === 'role_free' && role === 'dps') {
-        await events.joinEvent(interaction, eventId, role);
+        try {
+          await events.joinEvent(interaction, eventId, role);
+        } catch (error) {
+          if (!error.message.includes('Nao ha vaga')) throw error;
+          return interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
+        }
         return interaction.reply({ content: 'Você entrou como DPS sem precisar informar arma.', flags: MessageFlags.Ephemeral });
       }
       if (eventsRepo.getCustomEventMeta(eventId) || eventsRepo.getVisualEventBuildMeta(eventId)) {
@@ -1307,7 +1318,7 @@ async function handleButton(interaction) {
         role = await events.autoJoinRunningEvent(interaction, eventId);
       } catch (error) {
         if (error.message.includes('Nao ha vagas livres')) {
-          return safeEditReply(interaction, { content: 'Nao ha vagas livres neste evento. Use Assistir se quiser acompanhar.' });
+          return safeEditReply(interaction, { content: error.message });
         }
         throw error;
       }

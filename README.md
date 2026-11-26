@@ -8,6 +8,8 @@ Este projeto e feito somente para a guild Notag.
 
 ## Documentacao
 
+Consulte também [Arquitetura](ARCHITECTURE.md), [Testes de regressão](REGRESSION_TESTS.md) e [Deploy e recuperação](DEPLOY.md).
+
 `MEMORY.md` e este `README.md` sao as fontes principais de verdade. A pasta `docs/` contem guias complementares e nao deve contradizer esses dois arquivos.
 
 A documentacao principal fica em `docs/`:
@@ -89,7 +91,6 @@ No VS Code tambem existe uma configuracao de debug chamada `Iniciar bot`.
 - `npm run import:members`: importa snapshot de membros.
 - `npm run backup:db`: cria backup manual do SQLite.
 - `npm run restore:db`: restaura backup manual.
-- `npm run restore:campaign900m`: restaura snapshot da campanha 900m.
 
 ## Seguranca
 

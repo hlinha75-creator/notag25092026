@@ -260,7 +260,7 @@ function formatMissingSlots(slots) {
 function eventNotificationType(event) {
   if (repo.getWorldBossEventMeta(event.id)) return 'world_boss';
   if (repo.getRaidAvalonEventMeta(event.id)) return 'raid_full';
-  if (repo.getCustomEventMeta(event.id)) return 'cta';
+  if (repo.getCustomEventMeta(event.id) && event.content_type !== 'roaming') return 'cta';
   return 'common';
 }
 
@@ -339,13 +339,14 @@ async function removeWarningRole(guild, event) {
 function parseAlbionEventTime(value, now = new Date()) {
   const text = String(value || '').trim();
   const textWithoutDate = text.replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/, ' ');
-  const match = textWithoutDate.match(/\b(\d{1,2}):(\d{2})\b/)
+  const match = textWithoutDate.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/)
     || textWithoutDate.match(/\b(\d{1,2})h\b/i)
     || textWithoutDate.match(/\b(\d{1,2})\b/);
   if (!match) return null;
   const hour = Number(match[1]);
   const minute = Number(match[2] || 0);
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  const second = Number(match[3] || 0);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second > 59) return null;
   const dateMatch = text.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
   let year = now.getUTCFullYear();
   let month = now.getUTCMonth();
@@ -358,7 +359,7 @@ function parseAlbionEventTime(value, now = new Date()) {
       if (year < 100) year += 2000;
     }
   }
-  const start = new Date(Date.UTC(year, month, day, hour, minute, 0));
+  const start = new Date(Date.UTC(year, month, day, hour, minute, second));
   if (!dateMatch && hour <= 3 && now.getUTCHours() > 6) start.setUTCDate(start.getUTCDate() + 1);
   return start;
 }

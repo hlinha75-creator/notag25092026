@@ -460,6 +460,83 @@ test('evento comum reserva a ultima vaga DPS para o Looter', async () => {
   assert.equal(event.dps_slots, 3);
 });
 
+test('!roamingspring publica no canal do comando e controla as 20 vagas', async () => {
+  const ids = require('../src/config/ids');
+  const { handleMessage } = require('../src/commands/roamingSpring');
+  const { handleButton } = require('../src/interactions/buttons');
+  const { handleSelect } = require('../src/interactions/selects');
+  const { parseAlbionEventTime } = require('../src/modules/events/eventReminders.service');
+  const harness = createDiscordHarness();
+  const creator = harness.addMember('spring-creator');
+  const replies = [];
+  const createdTimestamp = Date.parse('2026-11-26T23:55:37Z');
+  const message = {
+    content: '!roamingspring',
+    author: creator.user,
+    member: creator,
+    guild: Object.assign(harness.guild, { id: ids.guildId }),
+    channelId: 'test-events',
+    client: harness.client,
+    createdTimestamp,
+    reply: async (payload) => replies.push(payload)
+  };
+
+  assert.equal(await handleMessage({ ...message, content: '!roamingspring extra' }), false);
+  assert.equal(await handleMessage(message), true);
+  assert.match(replies.pop().content, /não tem permissão/);
+  assert.equal(harness.sentMessages.length, 0);
+  creator.roles.cache.set(ids.roles.caller, { id: ids.roles.caller });
+
+  assert.equal(await handleMessage(message), true);
+  assert.equal(harness.sentMessages.length, 1);
+  assert.equal(harness.sentMessages[0].channelId, 'test-events');
+  const publication = [...harness.messages.values()][0];
+  const event = eventsRepo.getInteractiveEventByPublication('test-events', publication.id);
+  assert.equal(event.title, 'Roaming 5.2 Spring');
+  assert.equal(event.status, 'created');
+  assert.equal(event.content_type, 'roaming');
+  assert.equal(parseAlbionEventTime(event.scheduled_time).getTime() - createdTimestamp, 900_000);
+  assert.equal(customEventWizard.normalizeCtaDateTime(event.scheduled_time), event.scheduled_time);
+  assert.deepEqual([event.tank_slots, event.healer_slots, event.support_slots, event.dps_slots], [2, 2, 2, 14]);
+  const description = () => publication.payload.embeds[0].data.description;
+  assert.match(description(), /<t:\d+:f>.*<t:\d+:R>/);
+  assert.match(description(), /Vagas livres:\*\* Martelo, Maça, Sagrado, Nature, Amaldiçoado, Arcano, 14 DPS/);
+  assert.doesNotMatch(description(), /Looter/);
+
+  const hunter = harness.interaction('spring-martelo');
+  await handleButton({
+    ...hunter,
+    customId: `event:join_role:${event.id}:tank`,
+    reply: async (payload) => replies.push(payload)
+  });
+  const options = replies.pop().components[0].components[0].options;
+  assert.deepEqual(options.map((option) => option.data.label), ['Martelo', 'Maça']);
+  await handleSelect({
+    ...hunter,
+    customId: `event_custom_slot:join:${event.id}:1`,
+    values: [options[0].data.value],
+    update: async (payload) => replies.push(payload)
+  });
+  assert.match(replies.pop().content, /Martelo/);
+  assert.match(description(), /Martelo > <@spring-martelo>/);
+  assert.match(description(), /Vagas livres:\*\* Maça/);
+  assert.deepEqual(events.customEventSlotOptions(event.id, 'tank', 'another').map((option) => option.label), ['Maça']);
+
+  for (let index = 1; index <= 15; index += 1) {
+    await handleButton({
+      ...harness.interaction(`spring-dps-${index}`),
+      customId: `event:join_role:${event.id}:dps`,
+      reply: async (payload) => replies.push(payload)
+    });
+  }
+  assert.match(replies.pop().content, /Nao ha vaga livre para DPS/);
+  const dps = eventsRepo.listParticipants(event.id).filter((participant) => participant.role === 'dps');
+  assert.deepEqual(dps.map((participant) => participant.custom_slot_index).sort((a, b) => a - b),
+    Array.from({ length: 14 }, (_, index) => index + 1));
+  assert.match(description(), /DPS 14.*<@spring-dps-14>/);
+  assert.doesNotMatch(description(), /Vagas livres:.*DPS/);
+});
+
 test('evento personalizado cria telas dinamicas e salva detalhes por vaga', async () => {
   const harness = createDiscordHarness();
   const draft = customEventWizard.createDraft({
@@ -630,6 +707,25 @@ test('fluxo local cobre evento, voz, loot split, aprovacao, ledger, saque e depo
   assertLedgerRows([
     { type: 'withdraw_paid', user_id: participantA, amount: -1000, before_balance: 5400, after_balance: 4400 }
   ]);
+
+  const pendingWithdraw = finance.requestWithdraw({ userId: participantA, amount: 1000, note: 'teste de protecao' });
+  assert.throws(
+    () => finance.requestWithdraw({ userId: participantA, amount: 500, note: 'duplicado' }),
+    /ja possui o saque/
+  );
+  financeRepo.setBalance({ userId: participantA, amount: 500 });
+  assert.throws(
+    () => finance.payWithdraw({ requestId: pendingWithdraw.lastInsertRowid, actorId: staff }),
+    /saldo disponivel/
+  );
+  assert.equal(financeRepo.getWithdrawRequest(pendingWithdraw.lastInsertRowid).status, 'requested');
+  finance.refuseWithdraw({ requestId: pendingWithdraw.lastInsertRowid, actorId: staff });
+  financeRepo.setBalance({ userId: participantA, amount: 4400 });
+
+  assert.throws(
+    () => finance.requestWithdraw({ userId: participantA, amount: 4401, note: 'acima do saldo' }),
+    /Saldo insuficiente/
+  );
 
   const draft = deposit.createDraft({
     actorId: staff,

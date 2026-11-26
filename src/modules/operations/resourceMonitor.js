@@ -6,6 +6,25 @@ const STARTUP_SAMPLES = 4;
 const RAM_LIMIT_MB = Number(process.env.RAM_LIMIT_MB || 512);
 const WARNING_LEVELS_MB = [350, 400, 450];
 
+function discordCacheStats(client) {
+  if (!client) return null;
+  let members = 0;
+  let messages = 0;
+  for (const guild of client.guilds?.cache?.values?.() || []) {
+    members += guild.members?.cache?.size || 0;
+  }
+  for (const channel of client.channels?.cache?.values?.() || []) {
+    messages += channel.messages?.cache?.size || 0;
+  }
+  return {
+    channels: client.channels?.cache?.size || 0,
+    guilds: client.guilds?.cache?.size || 0,
+    members,
+    messages,
+    users: client.users?.cache?.size || 0
+  };
+}
+
 function startResourceMonitor(options = {}) {
   const intervalMs = options.intervalMs || INTERVAL_MS;
   const logger = options.logger || console.log;
@@ -13,6 +32,7 @@ function startResourceMonitor(options = {}) {
   const processRef = options.processRef || process;
   const setIntervalFn = options.setIntervalFn || setInterval;
   const clearIntervalFn = options.clearIntervalFn || clearInterval;
+  const client = options.client;
   const delay = options.delay || monitorEventLoopDelay({ resolution: 20 });
   delay.enable();
   let previousCpu = processRef.cpuUsage();
@@ -29,7 +49,11 @@ function startResourceMonitor(options = {}) {
       const rssMb = memory.rss / 1048576;
       const handles = processRef._getActiveHandles?.().length ?? 0;
       const requests = processRef._getActiveRequests?.().length ?? 0;
-      logger(`[RECURSOS]${label ? ` ${label}` : ''} CPU ${cpuPercent.toFixed(1)}% | RAM RSS ${rssMb.toFixed(1)} MB/${RAM_LIMIT_MB} MB | Heap ${(memory.heapUsed / 1048576).toFixed(1)} MB | External ${(memory.external / 1048576).toFixed(1)} MB | ArrayBuffers ${(memory.arrayBuffers / 1048576).toFixed(1)} MB | Handles ${handles} | Requests ${requests} | Event loop p99 ${(delay.percentile(99) / 1e6).toFixed(1)} ms`);
+      const cache = discordCacheStats(client);
+      const cacheText = cache
+        ? ` | Cache guilds ${cache.guilds}, channels ${cache.channels}, members ${cache.members}, users ${cache.users}, messages ${cache.messages}`
+        : '';
+      logger(`[RECURSOS]${label ? ` ${label}` : ''} CPU ${cpuPercent.toFixed(1)}% | RAM RSS ${rssMb.toFixed(1)} MB/${RAM_LIMIT_MB} MB | Heap ${(memory.heapUsed / 1048576).toFixed(1)} MB | External ${(memory.external / 1048576).toFixed(1)} MB | ArrayBuffers ${(memory.arrayBuffers / 1048576).toFixed(1)} MB | Handles ${handles} | Requests ${requests} | Event loop p99 ${(delay.percentile(99) / 1e6).toFixed(1)} ms${cacheText}`);
       const reachedLevel = WARNING_LEVELS_MB.filter((level) => rssMb >= level).at(-1) || 0;
       if (reachedLevel > warnedLevel) {
         warnLogger(`[RECURSOS] ALERTA: RSS atingiu ${rssMb.toFixed(1)} MB de ${RAM_LIMIT_MB} MB.`);
@@ -69,4 +93,4 @@ function startResourceMonitor(options = {}) {
   };
 }
 
-module.exports = { startResourceMonitor };
+module.exports = { discordCacheStats, startResourceMonitor };

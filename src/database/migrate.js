@@ -2642,6 +2642,45 @@ const migrations = [
           ON guild_removal_candidates (campaign_id, status);
       `);
     }
+  },
+  {
+    version: 91,
+    name: 'balance_issue_reports',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS balance_issue_reports (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id TEXT NOT NULL,
+          issue_type TEXT NOT NULL CHECK (issue_type IN ('lost', 'gained')),
+          reported_balance INTEGER NOT NULL,
+          expected_balance INTEGER,
+          details TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewing', 'resolved', 'dismissed')),
+          reviewed_by TEXT,
+          resolution_note TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          reviewed_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_balance_issue_reports_status
+          ON balance_issue_reports (status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_balance_issue_reports_user
+          ON balance_issue_reports (user_id, created_at DESC);
+      `);
+    }
+  },
+  {
+    version: 92,
+    name: 'retire_900m_campaign_and_season_33_announcement',
+    up(db) {
+      db.prepare(`
+        UPDATE campaigns
+        SET status = 'closed',
+            closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE code = '900m'
+      `).run();
+    }
   }
 ];
 

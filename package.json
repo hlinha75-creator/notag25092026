@@ -22,6 +22,7 @@
     "import:fame": "node --no-warnings scripts/importAlbionCategory.js",
     "backup:db": "node --no-warnings scripts/backupDatabase.js",
     "backup:prepare-download": "node --no-warnings scripts/prepareManualBackup.js",
+    "repair:withdraw-overdrafts": "node --no-warnings scripts/repairWithdrawOverdrafts.js",
     "restore:db": "node --no-warnings scripts/restoreDatabase.js"
   },
   "dependencies": {

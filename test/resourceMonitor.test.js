@@ -1,6 +1,25 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startResourceMonitor } = require('../src/modules/operations/resourceMonitor');
+const { discordCacheStats, startResourceMonitor } = require('../src/modules/operations/resourceMonitor');
+
+test('estatisticas somam os objetos mantidos nos caches do Discord', () => {
+  const client = {
+    guilds: { cache: new Map([['1', { members: { cache: new Map([['a', {}], ['b', {}]]) } }]]) },
+    channels: { cache: new Map([
+      ['10', { messages: { cache: new Map([['m1', {}]]) } }],
+      ['11', {}]
+    ]) },
+    users: { cache: new Map([['a', {}], ['b', {}], ['c', {}]]) }
+  };
+
+  assert.deepEqual(discordCacheStats(client), {
+    channels: 2,
+    guilds: 1,
+    members: 2,
+    messages: 1,
+    users: 3
+  });
+});
 
 test('monitor de recursos nao derruba o processo quando memoryUsage retorna ENFILE', () => {
   const warnings = [];

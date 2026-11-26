@@ -152,6 +152,19 @@ function getWithdrawRequest(id) {
   return getDatabase().prepare('SELECT * FROM withdraw_requests WHERE id = ?').get(id);
 }
 
+function getPendingWithdrawForUser(userId) {
+  userId = accountLinks.resolvePrimaryUserId(userId);
+  return getDatabase()
+    .prepare(`
+      SELECT *
+      FROM withdraw_requests
+      WHERE user_id = ? AND status IN ('requested', 'approved')
+      ORDER BY id DESC
+      LIMIT 1
+    `)
+    .get(userId) || null;
+}
+
 function updateWithdrawRequest({ id, amount, note }) {
   return getDatabase()
     .prepare('UPDATE withdraw_requests SET amount = ?, note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = \'requested\'')
@@ -207,6 +220,7 @@ module.exports = {
   createWithdrawRequest,
   ensureBalance,
   getBalance,
+  getPendingWithdrawForUser,
   getPaymentRequest,
   getWithdrawRequest,
   insertTransaction,

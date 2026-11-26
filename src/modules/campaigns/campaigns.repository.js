@@ -3,7 +3,7 @@ const accountLinks = require('../accounts/accountLinks.service');
 
 function getActiveCampaign() {
   return getDatabase()
-    .prepare("SELECT * FROM campaigns WHERE status = 'open' ORDER BY id ASC LIMIT 1")
+    .prepare("SELECT * FROM campaigns WHERE status = 'open' AND code <> '900m' ORDER BY id ASC LIMIT 1")
     .get();
 }
 
