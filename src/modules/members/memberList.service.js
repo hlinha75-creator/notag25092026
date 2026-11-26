@@ -217,7 +217,7 @@ async function collectMembers(guild) {
         const roleId = ids.roles[roleKey];
         return roleId && member.roles.cache.has(roleId);
       });
-      const removalBlockedReason = member.guild.ownerId === member.id
+      const removalBlockedReason = guild.ownerId === member.id
         ? 'dono do servidor'
         : protectedRole
           ? `cargo ${protectedRole}`

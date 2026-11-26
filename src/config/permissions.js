@@ -10,7 +10,7 @@ const groups = {
 };
 
 function isOwner(member) {
-  return member?.guild?.ownerId === member?.id;
+  return Boolean(member?.id && member.guild?.ownerId === member.id);
 }
 
 function hasRole(member, roleName) {

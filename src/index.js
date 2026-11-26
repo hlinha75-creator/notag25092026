@@ -164,6 +164,7 @@ client.once('clientReady', () => {
     backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
     backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:'),
     backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:'),
+    backgroundTask(() => wtb.reconcileOrderMessages(client), 'Falha ao sincronizar anuncios do marketplace:'),
     backgroundTask(async () => {
       await missions.repairMissingMissionImages(client);
       await missions.reconcileMissionMessages(client);
@@ -207,7 +208,10 @@ client.once('clientReady', () => {
       intervalMs: 60 * 60 * 1000,
       tasks: [
         backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
-        backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:')
+        backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
+        backgroundTask(() => operations.postWeeklyAlbionReminderIfNeeded(client), 'Falha ao postar lembrete semanal Albion:'),
+        backgroundTask(() => operations.postMonthlyInactivityPreviewIfNeeded(client), 'Falha ao postar previa mensal de inatividade:'),
+        backgroundTask(() => voice.postWeeklyCoreAwardsIfNeeded(client), 'Falha ao publicar jogadores constantes:')
       ]
     }
   ]);

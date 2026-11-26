@@ -8,5 +8,6 @@
 | Cache e descritores do processo | `test/discordClientOptions.test.js` e `test/resourceMonitor.test.js` |
 | HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
+| Identidade de proprietário, retenção de produção, rollback e rotinas de startup | `test/reconciliation.test.js` |
 
 Execute `npm ci`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
