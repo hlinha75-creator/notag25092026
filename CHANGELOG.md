@@ -7,6 +7,7 @@
 - Recupera a fila e a política de retentativas da produção para killfeed e relatórios de batalha.
 - Identifica o commit, a versão e o manifesto do pacote no log de inicialização e em `/health`.
 - Adiciona validação de configuração, cobertura, auditoria de dependências e publicação condicionada do artefato de CI.
-- Atualiza `undici` no lockfile e declara Node 22 no pacote candidato da Discloud.
+- Atualiza `undici` no lockfile, mantém Node 22.12 como mínimo e usa o seletor `latest` documentado na Discloud. A versão efetiva do provedor fica sujeita à homologação antes do deploy.
 - Reconcilia a retenção de produção, recupera rotinas operacionais ativas e exige identidade válida na regra de proprietário.
 - Exercita o rollback de SQLite com checksum e backup de emergência.
+- Impede disparos concorrentes do mesmo backup CSV dentro de um processo. Exercita retentativa e persistência da deduplicação após reabrir o SQLite.

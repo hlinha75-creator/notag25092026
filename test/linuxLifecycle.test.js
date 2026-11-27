@@ -7,8 +7,9 @@ const { once } = require('node:events');
 const { fork } = require('node:child_process');
 const Database = require('better-sqlite3');
 
-test('Linux inicia, encerra por SIGTERM e reabre o mesmo SQLite', {
-  skip: process.platform !== 'linux', timeout: 20000
+const nativeSignal = process.platform !== 'win32';
+test(`Reinicia com ${nativeSignal ? 'SIGTERM real' : 'handler SIGTERM simulado'}, preserva dados e cria backup recuperável`, {
+  timeout: 20000
 }, async t => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-linux-'));
   const Opus = require('opusscript');
@@ -36,7 +37,8 @@ test('Linux inicia, encerra por SIGTERM e reabre o mesmo SQLite', {
     const health = await response.json();
     assert.equal(health.discord, 'not_ready');
     assert.equal(health.database, 'ready');
-    child.kill('SIGTERM');
+    if (nativeSignal) child.kill('SIGTERM');
+    else child.send('shutdown');
     assert.deepEqual(await exit, [0, null]);
     child = null;
   }
@@ -51,5 +53,18 @@ test('Linux inicia, encerra por SIGTERM e reabre o mesmo SQLite', {
     assert.equal(reopened.pragma('integrity_check', { simple: true }), 'ok');
   } finally {
     reopened.close();
+  }
+  const backups = path.join(folder, 'backups');
+  const snapshots = fs.readdirSync(backups).filter(name => name.endsWith('-startup.sqlite')).sort();
+  assert.equal(snapshots.length, 2);
+  const recovery = path.join(folder, 'recovered.sqlite');
+  fs.copyFileSync(path.join(backups, snapshots.at(-1)), recovery);
+  const restored = new Database(recovery, { readonly: true, fileMustExist: true });
+  try {
+    assert.equal(restored.prepare('SELECT value FROM restart_fixture').pluck().get(), 'persistiu');
+    assert.equal(restored.pragma('integrity_check', { simple: true }), 'ok');
+    assert.deepEqual(restored.pragma('foreign_key_check'), []);
+  } finally {
+    restored.close();
   }
 });

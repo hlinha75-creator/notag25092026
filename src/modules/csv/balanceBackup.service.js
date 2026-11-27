@@ -3,6 +3,7 @@ const ids = require('../../config/ids');
 const { getDatabase } = require('../../database/connection');
 const financeRepo = require('../finance/finance.repository');
 const { toCsv } = require('../../utils/csv');
+const backupsInProgress = new Set();
 
 async function postEventBalanceBackup(client, eventId) {
   return postBalanceBackup(client, {
@@ -28,8 +29,10 @@ async function postDailyBackupIfNeeded(client) {
 }
 
 async function postBalanceBackup(client, { key, triggerType, referenceId, reason }) {
+  if (backupsInProgress.has(key)) return null;
   const started = beginBackup({ key, triggerType, referenceId });
   if (!started) return null;
+  backupsInProgress.add(key);
 
   try {
     const channel = await client.channels.fetch(ids.channels.archive);
@@ -45,6 +48,8 @@ async function postBalanceBackup(client, { key, triggerType, referenceId, reason
     markBackupFailed({ key, errorMessage: error.message || 'Erro desconhecido' });
     console.error('Falha ao postar backup automatico de saldos:', error);
     return null;
+  } finally {
+    backupsInProgress.delete(key);
   }
 }
 

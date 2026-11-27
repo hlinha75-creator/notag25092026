@@ -489,3 +489,17 @@ A recomendação é aprovar primeiro apenas a Fase 0 e a Fase 1. A refatoração
 A autorização cobre as Fases 0 e 1. O GitHub agora exige pull request e CI verde no `main`, inclusive para administradores. O candidato recupera a correção de missões removidas e o cliente Albion de killfeed e batalhas. A comparação preserva a retirada do anúncio antigo e as proteções locais de saque. A versão de produção ainda é a versão híbrida sob auditoria.
 
 A comparação de 316 caminhos identificou 125 diferenças entre produção e arquivos locais, das quais 41 ficam em `src/`. A situação inclui testes antigos empacotados, arquivos de backup e alterações de comportamento. A decisão de integrar o candidato depende da revisão dos conflitos pendentes, inclusive permissões, retenção de backups e tarefas de inicialização. Consulte `DEPLOY.md` para ensaiar recuperação e validar o pacote de um commit.
+# Evidências de continuidade de 27/11/2026
+
+### Duplicidade no backup diário de saldos
+
+- Gravidade média. O ensaio com Discord simulado produziu dois envios do mesmo CSV quando dois disparos coincidiram. O canal poderia receber cópias duplicadas, e o último envio sobrescreveria a referência à mensagem no histórico de backups.
+- Em `src/index.js`, a rotina é chamada no startup e a cada hora. A proteção por grupo em `src/runtime/taskScheduler.js` cobre apenas ciclos do próprio grupo. Em `src/modules/csv/balanceBackup.service.js`, a reserva aceita um backup pendente para permitir retentativa e recuperação após reinício. Dois disparos no mesmo processo podiam obter a reserva antes do envio.
+- O candidato impede um segundo envio concorrente para a mesma chave no processo e mantém a retentativa. `test/balanceBackup.test.js` reproduziu dois envios antes da alteração. O teste também verifica que um novo processo consulta o estado persistido e que uma falha de transporte permite retentativa.
+- Risco residual. A proteção em memória não coordena duas réplicas, e uma queda após o Discord aceitar o envio mas antes do registro local ainda é ambígua. Confirmar topologia e definir tratamento de entrega entre processos antes de permitir múltiplas réplicas.
+
+### Revisão de registros e runtime
+
+- O entry point contém um registro de `clientReady` e um de `interactionCreate`. Os dois listeners de entrada de membro e os quatro de voz servem a ações distintas. A inspeção identificou sobreposição real entre bootstrap e agendamento no backup diário, com reprodução isolada acima.
+- `package.json` e a dependência de voz exigem Node 22.12 ou posterior. A instalação atual da Discloud foi observada em Node 20.20.2. O candidato usa o seletor documentado `latest`. A versão que o provedor resolve para o aplicativo continua pendente de homologação no provedor.
+- A auditoria do GitHub encontrou zero webhooks no repositório, zero deployments, zero environments e apenas o workflow de CI. A API de instalações negou o token da CLI com HTTP 403. O painel Discloud redirecionou para login. Resta verificar o vínculo do NOTAG e sua branch no painel autenticado.

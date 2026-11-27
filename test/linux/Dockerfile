@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim
 WORKDIR /notag
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --engine-strict --no-audit --no-fund
 COPY . .
 ENV NODE_ENV=test
 USER node

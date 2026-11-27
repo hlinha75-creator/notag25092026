@@ -11,6 +11,10 @@
 | Identidade de proprietário, retenção de produção, rollback e rotinas de startup | `test/reconciliation.test.js` |
 | Voz de convidado, horário com segundos e Looter na composição CTA | `test/reconciliation.test.js` |
 | OAuth da tesouraria, salvamento de configurações e migração de regras | `test/webDashboard.test.js`, `test/eventSavedConfigurations.test.js` e `test/mandatoryRulesMigration.test.js` |
-| Startup, SIGTERM e persistência no Linux com Discord simulado | `test/linuxLifecycle.test.js` |
+| Startup, SIGTERM real no Linux e chamada do handler por IPC no Windows, com Discord simulado | `test/linuxLifecycle.test.js` |
+| Backup de startup recuperável com a alteração do ciclo anterior e integridade SQLite | `test/linuxLifecycle.test.js` |
+| Backup diário simultâneo, retry e deduplicação após reabrir o SQLite em outro processo | `test/balanceBackup.test.js` |
 
-Execute `npm ci`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
+Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
+
+Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da correção. O cenário usa Discord simulado e SQLite temporário e verifica um único envio após a correção. A falha de transporte preserva a causa no log e permite nova tentativa com a mesma chave.

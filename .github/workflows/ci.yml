@@ -25,7 +25,7 @@ jobs:
           cache: npm
 
       - name: Instalar dependencias
-        run: npm ci
+        run: npm ci --engine-strict
 
       - name: Executar testes
         run: npm test
@@ -63,7 +63,7 @@ jobs:
           unzip -q notag.zip -d notag-smoke
           node "${GITHUB_WORKSPACE}/scripts/verifyArtifact.js" notag-smoke "$GITHUB_SHA" "$(sha256sum notag/BUILD_INFO.json | cut -d ' ' -f 1)"
           cd notag-smoke
-          npm ci --omit=dev --no-audit --no-fund
+          npm ci --engine-strict --omit=dev --no-audit --no-fund
           node -e "require('discord.js'); const db = require('better-sqlite3')(':memory:'); if (db.prepare('SELECT 1').pluck().get() !== 1) process.exitCode = 1; db.close()"
       - uses: actions/upload-artifact@v4
         with:

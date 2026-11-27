@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, writeFileSync, rmSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -31,4 +31,10 @@ test('validação denuncia Node 20 e configuração inválida sem devolver valor
   assert.deepEqual(configurationProblems(values, '22.12.0'), []);
   assert.deepEqual(configurationProblems({ ...values, PORT: '70000', DASHBOARD_BASE_URL: 'http://example.test' }, '20.20.2'),
     ['PORT/DASHBOARD_PORT inválido', 'DASHBOARD_BASE_URL inválida', 'Node.js requer >=22.12.0']);
+});
+
+test('configuração Discloud usa o seletor documentado e mantém a exigência de Node 22 no pacote', () => {
+  const config = readFileSync(path.join(__dirname, '..', 'discloud.config'), 'utf8');
+  assert.deepEqual(config.match(/^VERSION=.*$/gm), ['VERSION=latest']);
+  assert.equal(require('../package.json').engines.node, '>=22.12.0');
 });

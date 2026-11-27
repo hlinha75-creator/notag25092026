@@ -11,3 +11,8 @@ web.startWebServer = function (client) {
   return server;
 };
 require('../../src/index');
+if (process.platform === 'win32') {
+  process.on('message', message => {
+    if (message === 'shutdown') process.emit('SIGTERM');
+  });
+}

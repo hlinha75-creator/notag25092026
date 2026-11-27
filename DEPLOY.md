@@ -14,7 +14,9 @@ O teste de rollback em `test/reconciliation.test.js` usa dois SQLite temporário
 
 Em produção, a política mantém as 30 cópias mais recentes e um ponto por dia UTC dos últimos 30 dias. A data de criação vem do nome gerenciado, de modo que copiar o arquivo não estende sua retenção. Em desenvolvimento, o arquivamento mantém a janela local de sete dias.
 
-Confirme o valor de `VERSION` e a versão efetiva na Discloud antes de aprovar qualquer release. O teste local em Node 22 cobre a aplicação e suas dependências, enquanto a tabela oficial de versões não lista o valor literal `22`.
+O candidato usa `VERSION=latest`, seletor documentado pela Discloud. Ele acompanha o LTS escolhido pelo provedor. A produção observada executava Node 20.20.2, abaixo do mínimo de 22.12 do pacote e da dependência de voz. Antes de aprovar qualquer release, confirme o Node efetivamente resolvido em uma aplicação isolada do provedor. Use o mesmo major no CI e na homologação. Documente a seleção se a Discloud oferecer um valor fixo para Node 22. [Versões da Discloud](https://docs.discloud.com/configurations/discloud.config/versions)
+
+No painel autenticado do aplicativo, confirme repositório, branch acompanhada e estado do Auto Deploy. O GitHub exibe o workflow de CI e os webhooks do repositório, enquanto a integração por OAuth também é configurada na Discloud. Registre a evidência de ambas as pontas antes de autorizar o primeiro push. [Integração GitHub da Discloud](https://discloud.com/github)
 
 Com Docker disponível, crie a imagem de homologação de um checkout limpo usando somente o conteúdo versionado. Use Bash ou PowerShell 7.4+ para preservar o TAR binário:
 
@@ -23,4 +25,6 @@ git archive --format=tar HEAD | docker build -f test/linux/Dockerfile -t notag-h
 docker run --rm --network none notag-homologacao
 ```
 
-A instalação das dependências acontece no build. A execução fica sem rede externa, volumes ou credenciais reais. O ensaio de ciclo de vida usa um SQLite descartável e simula o login do Discord enquanto usa o servidor HTTP real em loopback.
+A instalação das dependências acontece no build. A execução fica sem rede externa, volumes ou credenciais reais. O ensaio de ciclo de vida usa um SQLite descartável e simula o login do Discord enquanto usa o servidor HTTP real em loopback. O Linux recebe SIGTERM do sistema. No Windows o fixture aciona o mesmo handler por IPC.
+
+No WSL2, extraia um `git archive` em diretório próprio no sistema Linux e instale a distribuição verificada de Node 22 no diretório de ensaio. Execute `npm ci --engine-strict` durante a preparação. Rode os testes com usuário sem privilégios, ambiente limpo e namespace de rede com apenas loopback. Registre versão do Node, ABI, glibc, integridade do SQLite e a execução do teste de SIGTERM. A versão de Linux observada na produção serve de referência para a compatibilidade de módulos nativos.
