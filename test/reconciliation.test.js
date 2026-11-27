@@ -11,6 +11,41 @@ const Database = require('better-sqlite3');
 const ids = require('../src/config/ids');
 const { can } = require('../src/config/permissions');
 const { pruneBackups } = require('../src/database/backup');
+const { parseAlbionEventTime } = require('../src/modules/events/eventReminders.service');
+const wizard = require('../src/modules/events/customEventWizard.service');
+
+test('canal de voz do onboarding e permissão de convidado usam a mesma configuração', () => {
+  const override = '123456789012345678';
+  const reply = spawnSync(process.execPath, ['-p',
+    'JSON.stringify(require("./src/config/ids").guestChannelAccess.voice.concat(require("./src/config/ids").channels.guestVoice))'
+  ], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, GUEST_VOICE_CHANNEL_ID: override }, encoding: 'utf8' });
+  assert.equal(reply.status, 0);
+  assert.deepEqual(JSON.parse(reply.stdout), [override, override]);
+});
+
+test('horário de aviso preserva segundos e rejeita valores inválidos', () => {
+  const now = new Date('2026-11-26T18:00:00Z');
+  assert.equal(parseAlbionEventTime('26/11/2026 21:04:05', now).toISOString(), '2026-11-26T21:04:05.000Z');
+  assert.equal(parseAlbionEventTime('26/11/2026 21:04:60', now), null);
+});
+
+test('CTA mantém seleção por função e reserva a última vaga de DPS para Looter', t => {
+  const draft = wizard.createDraft({
+    creatorId: 'caller-proof', title: 'CTA', location: 'Bridgewatch', scheduledTime: '26/11/2026 21:00',
+    composition: '1,0,0,2', contentType: 'cta'
+  });
+  const auth = { id: draft.id, creatorId: draft.creatorId };
+  t.after(() => wizard.removeDraft(draft.id, draft.creatorId));
+  wizard.setCatalog({ ...auth, builds: [
+    { key: 'maca_pesada', name: 'Maça Pesada', role: 'tank' },
+    { key: 'arco_longo', name: 'Arco Longo', role: 'dps' }
+  ] });
+  assert.throws(() => wizard.selectBuild({ ...auth, position: 0, buildKey: 'arco_longo' }), /build valida para Tank/);
+  const next = wizard.selectBuild({ ...auth, position: 0, buildKey: 'maca_pesada' });
+  assert.equal(next.slot.role, 'dps');
+  assert.equal(next.complete, false);
+  assert.match(draft.slotDefinitions.at(-1).fieldLabel, /Looter/);
+});
 
 test('somente identidades válidas recebem permissões do proprietário', () => {
   for (const member of [undefined, null, {}, { guild: {} }]) {
@@ -123,5 +158,6 @@ test('startup recupera anúncios ativos e preserva as rotinas periódicas docume
   }
   assert.ok(invocations.includes('wtb.service:reconcileOrderMessages'));
   assert.ok(invocations.includes('voice:postWeeklyCoreAwardsIfNeeded'));
+  assert.equal(groups.find(group => group.tasks.some(job => job.errorMessage.includes('killfeed'))).intervalMs, 30000);
   assert.equal(initialJobs.some(job => job.errorMessage.includes('publicar anuncio Ouro')), false);
 });

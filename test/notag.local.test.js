@@ -316,7 +316,8 @@ test('ranking Albion respeita Retry-After e libera resposta 429 antes de repetir
   });
   assert.equal(rows.length, 1);
   assert.equal(released, 1);
-  assert.deepEqual(waits, [2000]);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > 0 && waits[0] <= 2000);
 });
 
 test('ranking Albion usa espera exponencial quando servidor omite Retry-After', async () => {

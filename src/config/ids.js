@@ -1,3 +1,5 @@
+const guestVoice = process.env.GUEST_VOICE_CHANNEL_ID || '1570472546216706089';
+
 module.exports = {
   guildId: process.env.GUILD_ID || '1480232409105699030',
   clientId: process.env.CLIENT_ID || '1465328470312747181',
@@ -36,7 +38,7 @@ module.exports = {
     announcements: '1484312044772655154',
     rules: '1481325786710409357',
     registrationRequests: '1482334949540626462',
-    guestVoice: '1570472546216706089',
+    guestVoice,
     memberExit: '1482334950639534110',
     memberList: '1482334951637516289',
     memberPanel: '1515255057971548261',
@@ -78,8 +80,6 @@ module.exports = {
       '1492305645628555334',
       '1540997572171141191'
     ],
-    voice: [
-      '1570472546216706089'
-    ]
+    voice: [guestVoice]
   }
 };

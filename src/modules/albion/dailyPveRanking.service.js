@@ -2,6 +2,7 @@ const { EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { getDatabase, transaction } = require('../../database/connection');
 const { formatFame } = require('./fame.service');
+const { requestAlbionJson } = require('./albionApi.service');
 
 const DEFAULT_API_BASE = 'https://gameinfo-ams.albiononline.com/api/gameinfo';
 const GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
@@ -149,7 +150,7 @@ async function fetchPveRanking(names, options = {}) {
 }
 
 async function fetchPlayerFame(name, options) {
-  const { fetchImpl, apiBase } = options;
+  const { apiBase } = options;
   const search = await fetchAlbionJson(
     `${apiBase}/search?q=${encodeURIComponent(name)}`,
     `buscar ${name}`,
@@ -170,77 +171,28 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAlbionJson(url, action, options = {}) {
-  const retries = Math.max(1, Number(options.retries || API_RETRIES));
-  const timeoutMs = Math.max(1, Number(options.timeoutMs || API_TIMEOUT_MS));
-  const waitImpl = options.waitImpl || wait;
-  let lastStatus = 0;
-  let lastError = null;
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    timeout.unref?.();
-    try {
-      const response = await options.fetchImpl(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'User-Agent': 'Notag-Discord-Bot/1.0' }
-      });
-      if (response.ok) return await response.json();
-      lastStatus = Number(response.status || 0);
-      const retryable = lastStatus === 429 || lastStatus >= 500;
-      const retryDelay = retryDelayMs(response, attempt, options);
-      await releaseResponse(response);
-      if (!retryable || attempt === retries) break;
-      await waitImpl(retryDelay);
-    } catch (error) {
-      lastStatus = 0;
-      lastError = error;
-      if (!isRetryableFetchError(error) || attempt === retries) break;
-      await waitImpl(retryDelayMs(null, attempt, options));
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  if (lastStatus) {
-    const error = new Error(`API Albion respondeu ${lastStatus} ao ${action} apos ${retries} tentativa(s).`);
-    error.status = lastStatus;
-    throw error;
-  }
-  const detail = lastError?.name === 'AbortError'
-    ? `timeout de ${Math.round(timeoutMs / 1000)}s`
-    : lastError?.message || 'erro desconhecido';
-  throw new Error(`Falha ao ${action} na API Albion apos ${retries} tentativa(s): ${detail}`, { cause: lastError });
-}
-
-function retryDelayMs(response, attempt, options = {}) {
-  const retryAfter = response?.headers?.get?.('retry-after');
-  const seconds = Number(retryAfter);
-  const hasRetryAfter = retryAfter !== null && retryAfter !== undefined && retryAfter !== '';
-  let delay = hasRetryAfter && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
-  if (delay === null && retryAfter) {
-    const retryAt = Date.parse(retryAfter);
-    if (Number.isFinite(retryAt)) delay = Math.max(0, retryAt - Date.now());
-  }
-  if (delay === null) delay = 1000 * (2 ** Math.max(0, attempt - 1));
-  return Math.min(Number(options.maxRetryDelayMs || API_MAX_RETRY_DELAY_MS), delay);
-}
-
-async function releaseResponse(response) {
+async function fetchAlbionJson(url, action, options) {
   try {
-    await response?.body?.cancel?.();
-  } catch {}
+    return await requestAlbionJson(options.fetchImpl, url, {
+      ...options,
+      minIntervalMs: options.minIntervalMs ?? (options.fetchImpl === fetch ? undefined : 0),
+      retries: options.retries ?? API_RETRIES,
+      timeoutMs: options.timeoutMs ?? API_TIMEOUT_MS,
+      maxRetryDelayMs: options.maxRetryDelayMs ?? API_MAX_RETRY_DELAY_MS,
+      jitterMs: 0,
+      headers: { 'User-Agent': 'Notag-Discord-Bot/1.0' }
+    });
+  } catch (error) {
+    const cause = error.cause || error;
+    const failure = new Error(`Falha ao ${action}: ${error.message}`, { cause });
+    failure.status = cause.status;
+    throw failure;
+  }
 }
 
 function isSystemResourceError(error) {
-  const code = error?.code || error?.cause?.code;
+  const code = error?.code || error?.cause?.code || error?.cause?.cause?.code;
   return code === 'ENFILE' || code === 'EMFILE';
-}
-
-function isRetryableFetchError(error) {
-  const code = error?.code || error?.cause?.code;
-  return error?.name === 'AbortError'
-    || error instanceof TypeError
-    || ['EAI_AGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'].includes(code);
 }
 
 function extractFame(player, fallbackName = '') {

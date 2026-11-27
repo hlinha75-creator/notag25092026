@@ -52,6 +52,33 @@ test('state OAuth é verificável e expira', () => {
   assert.equal(validateOAuthState(state, secret, now + (11 * 60 * 1000)), false);
 });
 
+test('OAuth e painel aceitam o mesmo papel de tesouraria e rejeitam membro comum', async t => {
+  const ids = require('../src/config/ids');
+  let role = ids.roles.treasurer;
+  const member = { id: 'oauth-fixture', roles: { cache: new Map() } };
+  const guild = { ownerId: 'owner-fixture', members: { fetch: async () => {
+    member.roles.cache = new Map([[role, {}]]);
+    return member;
+  } } };
+  const client = { guilds: { fetch: async () => guild } };
+  const fetchImpl = async url => ({
+    ok: true,
+    json: async () => url.endsWith('/token') ? { access_token: 'fixture' } : { id: member.id, username: 'fixture' }
+  });
+  const server = require('node:http').createServer(createRequestHandler(client, { fetchImpl }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const state = createOAuthState(env.dashboardSessionSecret);
+  const url = `http://127.0.0.1:${server.address().port}/auth/discord/callback?code=fixture&state=${encodeURIComponent(state)}`;
+  const options = { redirect: 'manual', headers: { Cookie: `notag_oauth_state=${state}` } };
+  const accepted = await fetch(url, options);
+  assert.equal(accepted.headers.get('location'), '/dashboard');
+  assert.ok(accepted.headers.getSetCookie().some(value => value.startsWith(SESSION_COOKIE + '=')));
+  role = ids.roles.member;
+  const denied = await fetch(url, options);
+  assert.equal(denied.headers.get('location'), '/?auth=forbidden');
+});
+
 test('sessão pública de entrada é separada da sessão da staff', () => {
   const secret = 'segredo-publico-de-teste';
   const now = Date.parse('2026-07-28T12:00:00Z');

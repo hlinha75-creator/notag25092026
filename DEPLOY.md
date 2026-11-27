@@ -15,3 +15,12 @@ O teste de rollback em `test/reconciliation.test.js` usa dois SQLite temporário
 Em produção, a política mantém as 30 cópias mais recentes e um ponto por dia UTC dos últimos 30 dias. A data de criação vem do nome gerenciado, de modo que copiar o arquivo não estende sua retenção. Em desenvolvimento, o arquivamento mantém a janela local de sete dias.
 
 Confirme o valor de `VERSION` e a versão efetiva na Discloud antes de aprovar qualquer release. O teste local em Node 22 cobre a aplicação e suas dependências, enquanto a tabela oficial de versões não lista o valor literal `22`.
+
+Com Docker disponível, crie a imagem de homologação de um checkout limpo usando somente o conteúdo versionado. Use Bash ou PowerShell 7.4+ para preservar o TAR binário:
+
+```text
+git archive --format=tar HEAD | docker build -f test/linux/Dockerfile -t notag-homologacao -
+docker run --rm --network none notag-homologacao
+```
+
+A instalação das dependências acontece no build. A execução fica sem rede externa, volumes ou credenciais reais. O ensaio de ciclo de vida usa um SQLite descartável e simula o login do Discord enquanto usa o servidor HTTP real em loopback.

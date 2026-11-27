@@ -189,15 +189,6 @@ function readFormBody(req, limit = 4096) {
   });
 }
 
-async function authorizeStaff(client, discordUser) {
-  const guild = await client.guilds.fetch(ids.guildId);
-  const member = await guild.members.fetch(discordUser.id);
-  const roles = [...member.roles.cache.keys()];
-  const allowed = member.id === guild.ownerId || roles.some((roleId) => REGISTRATION_REVIEW_ROLES.has(roleId));
-  const full = member.id === guild.ownerId || roles.some((roleId) => ALLOWED_STAFF_ROLES.has(roleId));
-  return { allowed, full, canReviewRegistrations: allowed, roles };
-}
-
 async function dashboardAccess(client, session) {
   if (!session || !client?.guilds) return { allowed: false, full: false, canReviewRegistrations: false, roles: [] };
   const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
@@ -236,8 +227,8 @@ async function portalAccess(client, discordId) {
   const member = guild.members.cache?.get(discordId) || await guild.members.fetch(discordId).catch(() => null);
   if (!member) return null;
   const roles = [...member.roles.cache.keys()];
-  const staffAllowed = member.id === guild.ownerId || roles.some((roleId) => REGISTRATION_REVIEW_ROLES.has(roleId));
   const full = member.id === guild.ownerId || roles.some((roleId) => ALLOWED_STAFF_ROLES.has(roleId));
+  const staffAllowed = full || roles.some((roleId) => REGISTRATION_REVIEW_ROLES.has(roleId));
   const privileged = member.id === guild.ownerId || roles.some((roleId) => PRIVILEGED_PORTAL_ROLES.has(roleId));
   const accessLevel = member.roles.cache.has(ids.roles.member) || privileged ? 'member' : 'guest';
   return { accessLevel, privileged, roles, staffAllowed, full };
@@ -1008,7 +999,7 @@ function createRequestHandler(client, options = {}) {
         const code = url.searchParams.get('code');
         if (!code) return redirect(res, '/?auth=cancelled', { 'Set-Cookie': clearCookie(OAUTH_STATE_COOKIE, secureCookie) }, isProduction);
         const { user: discordUser } = await exchangeDiscordCode(code, `${env.dashboardBaseUrl}/auth/discord/callback`, fetchImpl);
-        const access = await authorizeStaff(client, discordUser);
+        const access = await dashboardAccess(client, discordUser);
         if (!access.allowed) return redirect(res, '/?auth=forbidden', { 'Set-Cookie': clearCookie(OAUTH_STATE_COOKIE, secureCookie) }, isProduction);
         const sessionToken = createSession({ ...discordUser, roles: access.roles }, env.dashboardSessionSecret);
         const portalAccessResult = await portalAccess(client, discordUser.id);
