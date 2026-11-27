@@ -69,3 +69,45 @@ test('valida canais ausentes e IDs repetidos antes da aplicacao', () => {
     /repetidos.*read/
   );
 });
+
+test('detecta canal privado sem overwrite e aplica apenas a divergencia', async () => {
+  const guestRole = { id: require('../src/config/ids').roles.guest };
+  const edits = [];
+  function channel(id, overwrite) {
+    return {
+      id,
+      permissionOverwrites: {
+        cache: new Map(overwrite ? [[guestRole.id, overwrite]] : []),
+        async edit(role, permissions) {
+          edits.push({ id, role, permissions });
+        }
+      }
+    };
+  }
+
+  const hidden = {
+    allow: new PermissionsBitField(),
+    deny: new PermissionsBitField(['ViewChannel'])
+  };
+  const guild = {
+    roles: { cache: new Map([[guestRole.id, guestRole]]) },
+    channels: {
+      fetch: async () => {},
+      cache: new Map([
+        ['explicit', channel('explicit', hidden)],
+        ['inherited', channel('inherited')]
+      ])
+    }
+  };
+  const emptyAllowlist = { readOnly: [], writable: [], voice: [] };
+  const audit = await guestChannels.syncGuestChannelPermissions(guild, { access: emptyAllowlist });
+  assert.deepEqual(audit.filter(row => row.changed).map(row => row.id), ['inherited']);
+  assert.deepEqual(edits, []);
+
+  await guestChannels.syncGuestChannelPermissions(guild, { access: emptyAllowlist, apply: true });
+  assert.deepEqual(edits, [{
+    id: 'inherited',
+    role: guestRole,
+    permissions: { ViewChannel: false }
+  }]);
+});
