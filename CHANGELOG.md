@@ -1,5 +1,12 @@
 # Changelog
 
+## Fase 2 · Proteção financeira
+
+- Torna atômicos saldo, ledger, status financeiro e auditoria. Usa o estado anterior como condição das transições.
+- Exige uma chave única nos lançamentos novos e preserva a compatibilidade de leitura dos lançamentos históricos.
+- Impede duplicidade de confirmação de doação e recusa importação CSV se o saldo mudou desde a prévia.
+- Preserva saldos negativos autorizados em ajuste, estorno e CSV. A reconciliação somente leitura informa as divergências sem aplicar correções.
+
 ## Candidato das Fases 0 e 1
 
 - Preserva o conjunto de mudanças locais na branch de reconciliação.

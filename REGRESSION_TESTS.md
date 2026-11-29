@@ -16,6 +16,9 @@
 | Backup diário simultâneo, retry e deduplicação após reabrir o SQLite em outro processo | `test/balanceBackup.test.js` |
 | Caminho de SQLite preservado com o aplicativo empacotado em subdiretório | `test/databasePath.test.js` |
 | ZIP Discloud, manifesto, bootstrap e instalação estrita no runtime fixado | Job `Verificar pacote Discloud` |
+| Atomicidade de saldo e ledger, recuperação após SQLITE_BUSY, chave única entre processos e transição de status | `test/financeIntegrity.test.js` |
+| Confirmação única de doação, CSV desatualizado, negativo confirmado e devolução de evento com falha de auditoria | `test/financeIntegrity.test.js` |
+| Reconciliação identifica divergência materializada sem classificar negativo histórico como erro aritmético | `test/financeReconciliation.test.js` |
 
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
 
