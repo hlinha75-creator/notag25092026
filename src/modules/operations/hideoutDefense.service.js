@@ -76,7 +76,7 @@ const createDefenseRewards = transaction(() => {
   const canonicalUserIds = [...new Set(registeredUserIds().map((userId) => accountLinks.resolvePrimaryUserId(userId)))];
   const existing = new Set(db.prepare(`
     SELECT user_id FROM hideout_defense_rewards WHERE announcement_key = ?
-  `).all(ANNOUNCEMENT_KEY).map((row) => row.user_id));
+  `).all(ANNOUNCEMENT_KEY).map((row) => accountLinks.resolvePrimaryUserId(row.user_id)));
   const pending = canonicalUserIds.filter((userId) => userId && !existing.has(userId));
   if (!pending.length) return [];
 

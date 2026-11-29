@@ -17,6 +17,7 @@ const csv = require('../src/modules/csv/csv.service');
 const events = require('../src/modules/events/events.service');
 const eventRepo = require('../src/modules/events/events.repository');
 const campaigns = require('../src/modules/campaigns/campaigns.service');
+const hideout = require('../src/modules/operations/hideoutDefense.service');
 const db = getDatabase();
 migrate();
 test.after(() => {
@@ -197,4 +198,22 @@ test('uma confirmação de doação só debita uma vez e nova confirmação pode
   await campaigns.donateFromBalance({ ...input, confirmationId: 'confirmation-two' });
   assert.equal(repo.getBalance(userId), 60);
   assert.equal(db.prepare('SELECT COUNT(*) FROM campaign_contributions WHERE user_id = ?').pluck().get(userId), 2);
+});
+
+test('reprocessar prêmio após vincular outra conta não credita novamente', async () => {
+  const { announcement_key: key } = hideout.ensureState();
+  const previousId = 'reward-linked-account';
+  const primaryId = 'reward-primary-account';
+  db.prepare('INSERT INTO linked_discord_accounts (linked_discord_id, primary_discord_id) VALUES (?, ?)').run(previousId, primaryId);
+  db.prepare('INSERT INTO announcement_acknowledgements (announcement_key, user_id) VALUES (?, ?)').run(key, previousId);
+  db.prepare(`INSERT INTO hideout_defense_rewards
+    (announcement_key, user_id, amount, before_balance, after_balance, notification_sent_at)
+    VALUES (?, ?, ?, 0, ?, CURRENT_TIMESTAMP)`).run(key, previousId, hideout.REWARD_AMOUNT, hideout.REWARD_AMOUNT);
+  db.prepare('UPDATE hideout_defense_state SET congratulations_sent_at = CURRENT_TIMESTAMP WHERE announcement_key = ?').run(key);
+  repo.setBalance({ userId: primaryId, amount: hideout.REWARD_AMOUNT });
+  const client = { users: { fetch: async () => ({ send: async () => {} }) } };
+  const result = await hideout.processPostEventRewards(client, new Date(hideout.REWARDS_AT.getTime() + 1));
+  assert.equal(result.newRewards, 0);
+  assert.equal(result.totalRewards, 1);
+  assert.equal(repo.getBalance(primaryId), hideout.REWARD_AMOUNT);
 });

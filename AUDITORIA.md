@@ -420,6 +420,7 @@ Critério de aceite: repetição da mesma operação não altera saldo e toda fa
 - A migração 93 exige chave única para novos lançamentos. Nenhuma linha histórica foi reescrita. Saques e pedidos de pagamento usam o próprio identificador. Ajustes usam a interação, doações usam a mensagem de confirmação e lotes usam referência e participante. Uma prévia CSV com saldo divergente é recusada integralmente.
 - Débitos além do saldo exigem a autorização explícita do ajuste administrativo, estorno por lista ou importação confirmada. Os nove negativos existentes e os 42 débitos históricos permanecem para análise separada. Créditos podem reduzir um negativo existente.
 - O diagnóstico somente leitura `scripts/checkFinanceReconciliation.js` distingue exceções históricas de divergências aritméticas e de saldo materializado. Efeitos externos, como mensagens Discord, continuam após o commit e não têm garantia de entrega exatamente uma vez.
+- O reprocessamento da recompensa da defesa comparava a conta principal atual com o identificador anterior já premiado. A comparação agora resolve os dois lados pelo vínculo atual. O teste com pagamento anterior e mudança de conta reproduziu e impediu o crédito duplicado.
 
 ### Fase 3 — Scheduler, concorrência e estado efêmero
 
