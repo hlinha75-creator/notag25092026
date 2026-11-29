@@ -140,12 +140,12 @@ function createWithdrawRequest({ userId, amount, note }) {
     .run(userId, amount, note || null);
 }
 
-function updateWithdrawStatus({ id, status, actorId }) {
+function updateWithdrawStatus({ id, status, expectedStatus, actorId }) {
   const column = status === 'paid' ? 'paid_by' : status === 'cancelled' ? 'cancelled_by' : 'reviewed_by';
   const dateColumn = status === 'paid' ? 'paid_at' : status === 'cancelled' ? 'cancelled_at' : 'reviewed_at';
   return getDatabase()
-    .prepare(`UPDATE withdraw_requests SET status = ?, ${column} = ?, ${dateColumn} = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-    .run(status, actorId, id);
+    .prepare(`UPDATE withdraw_requests SET status = ?, ${column} = ?, ${dateColumn} = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`)
+    .run(status, actorId, id, expectedStatus);
 }
 
 function getWithdrawRequest(id) {
@@ -187,10 +187,10 @@ function createPaymentRequest({ userId, amount, service, description, evidence }
     .run(userId, amount, service, description, evidence || null);
 }
 
-function updatePaymentRequestStatus({ id, status, actorId }) {
+function updatePaymentRequestStatus({ id, status, expectedStatus, actorId }) {
   return getDatabase()
-    .prepare('UPDATE payment_requests SET status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?')
-    .run(status, actorId, id);
+    .prepare('UPDATE payment_requests SET status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?')
+    .run(status, actorId, id, expectedStatus);
 }
 
 function getPaymentRequest(id) {

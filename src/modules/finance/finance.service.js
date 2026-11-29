@@ -8,7 +8,7 @@ const accountLinks = require('../accounts/accountLinks.service');
 const withdrawDrafts = new Map();
 const paymentRequestDrafts = new Map();
 
-function applyBalanceTransaction({ type, userId, amount, reason, referenceType, referenceId, createdBy }) {
+const applyBalanceTransaction = transaction(({ type, userId, amount, reason, referenceType, referenceId, createdBy }) => {
   const originalUserId = userId;
   userId = accountLinks.resolvePrimaryUserId(userId);
   repo.ensureBalance(userId);
@@ -36,7 +36,7 @@ function applyBalanceTransaction({ type, userId, amount, reason, referenceType, 
     metadata: { amount, referenceType, referenceId, originalUserId }
   });
   return { type, userId, originalUserId, amount, reason, referenceType, referenceId, createdBy, beforeBalance, afterBalance };
-}
+});
 
 const applyManyTransactions = transaction((items) => {
   backupDatabase('before_finance_transaction');
@@ -110,7 +110,7 @@ function takePaymentRequestDraft(id) {
   return draft;
 }
 
-function requestWithdraw({ userId, amount, note }) {
+const requestWithdraw = transaction(({ userId, amount, note }) => {
   userId = accountLinks.resolvePrimaryUserId(userId);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new Error('O valor do saque precisa ser um inteiro maior que zero.');
@@ -124,17 +124,17 @@ function requestWithdraw({ userId, amount, note }) {
     throw new Error(`Saldo insuficiente. Disponivel: ${formatSilver(balance)}.`);
   }
   return repo.createWithdrawRequest({ userId, amount, note });
-}
+});
 
 function requestPayment({ userId, amount, service, description, evidence }) {
   return repo.createPaymentRequest({ userId, amount, service, description, evidence });
 }
 
-function approveWithdraw({ requestId, actorId }) {
+const approveWithdraw = transaction(({ requestId, actorId }) => {
   const request = repo.getWithdrawRequest(requestId);
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (request.status !== 'requested') throw new Error('Solicitacao de saque nao esta solicitada.');
-  repo.updateWithdrawStatus({ id: request.id, status: 'approved', actorId });
+  transitionWithdraw(request, 'approved', actorId);
   audit.createAuditLog({
     type: 'withdraw_approved',
     actorId,
@@ -143,15 +143,15 @@ function approveWithdraw({ requestId, actorId }) {
     reason: `Saque #${request.id} aprovado`
   });
   return request;
-}
+});
 
-function refuseWithdraw({ requestId, actorId }) {
+const refuseWithdraw = transaction(({ requestId, actorId }) => {
   const request = repo.getWithdrawRequest(requestId);
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (!['requested', 'approved'].includes(request.status)) {
     throw new Error('Solicitacao de saque nao esta pendente.');
   }
-  repo.updateWithdrawStatus({ id: request.id, status: 'refused', actorId });
+  transitionWithdraw(request, 'refused', actorId);
   audit.createAuditLog({
     type: 'withdraw_refused',
     actorId,
@@ -160,7 +160,7 @@ function refuseWithdraw({ requestId, actorId }) {
     reason: `Saque #${request.id} recusado`
   });
   return request;
-}
+});
 
 const payWithdraw = transaction(({ requestId, actorId }) => {
   backupDatabase('before_withdraw_payment');
@@ -185,7 +185,7 @@ const payWithdraw = transaction(({ requestId, actorId }) => {
     referenceId: String(request.id),
     createdBy: actorId
   });
-  repo.updateWithdrawStatus({ id: request.id, status: 'paid', actorId });
+  transitionWithdraw(request, 'paid', actorId);
   return result;
 });
 
@@ -204,7 +204,7 @@ const approvePaymentRequest = transaction(({ requestId, actorId }) => {
     referenceId: String(request.id),
     createdBy: actorId
   });
-  repo.updatePaymentRequestStatus({ id: request.id, status: 'approved', actorId });
+  transitionPaymentRequest(request, 'approved', actorId);
   audit.createAuditLog({
     type: 'payment_request_approved',
     actorId,
@@ -220,11 +220,11 @@ const approvePaymentRequest = transaction(({ requestId, actorId }) => {
   return result;
 });
 
-function refusePaymentRequest({ requestId, actorId }) {
+const refusePaymentRequest = transaction(({ requestId, actorId }) => {
   const request = repo.getPaymentRequest(requestId);
   if (!request) throw new Error('Pedido de pagamento nao encontrado.');
   if (request.status !== 'requested') throw new Error('Pedido de pagamento nao esta pendente.');
-  repo.updatePaymentRequestStatus({ id: request.id, status: 'refused', actorId });
+  transitionPaymentRequest(request, 'refused', actorId);
   audit.createAuditLog({
     type: 'payment_request_refused',
     actorId,
@@ -238,6 +238,16 @@ function refusePaymentRequest({ requestId, actorId }) {
     }
   });
   return request;
+});
+
+function transitionWithdraw(request, status, actorId) {
+  const result = repo.updateWithdrawStatus({ id: request.id, status, actorId, expectedStatus: request.status });
+  if (result.changes !== 1) throw new Error('Solicitacao de saque mudou durante a operacao.');
+}
+
+function transitionPaymentRequest(request, status, actorId) {
+  const result = repo.updatePaymentRequestStatus({ id: request.id, status, actorId, expectedStatus: request.status });
+  if (result.changes !== 1) throw new Error('Pedido de pagamento mudou durante a operacao.');
 }
 
 module.exports = {

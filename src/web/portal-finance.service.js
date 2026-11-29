@@ -108,7 +108,10 @@ const cancelPortalWithdrawRequest = transaction(({ discordId, requestId }) => {
   if (request.status !== 'requested') {
     throw actionError('Este saque já foi analisado pela staff e não pode mais ser cancelado.', 409);
   }
-  financeRepo.updateWithdrawStatus({ id: request.id, status: 'cancelled', actorId: discordId });
+  const updated = financeRepo.updateWithdrawStatus({
+    id: request.id, status: 'cancelled', expectedStatus: 'requested', actorId: discordId
+  });
+  if (!updated.changes) throw actionError('Este saque não está mais disponível para cancelamento.', 409);
   audit.createAuditLog({
     type: 'withdraw_cancelled_by_requester',
     actorId: discordId,
