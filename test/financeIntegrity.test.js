@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const Database = require('better-sqlite3');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-finance-'));
@@ -11,6 +13,10 @@ const { getDatabase, transaction } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
 const finance = require('../src/modules/finance/finance.service');
 const repo = require('../src/modules/finance/finance.repository');
+const csv = require('../src/modules/csv/csv.service');
+const events = require('../src/modules/events/events.service');
+const eventRepo = require('../src/modules/events/events.repository');
+const campaigns = require('../src/modules/campaigns/campaigns.service');
 const db = getDatabase();
 migrate();
 test.after(() => {
@@ -62,4 +68,133 @@ test('transação continua protegida depois de SQLITE_BUSY ao abrir a escrita', 
     peer.close();
     db.pragma('busy_timeout = ' + previousTimeout);
   }
+});
+
+test('repetir a mesma confirmação mantém um lançamento por participante', () => {
+  const input = {
+    type: 'quick_deposit', userId: 'repeat-deposit', amount: 20, reason: 'Fixture',
+    referenceType: 'quick_deposit', referenceId: 'same-draft', createdBy: 'staff'
+  };
+  finance.applyBalanceTransaction(input);
+  assert.throws(() => finance.applyBalanceTransaction(input), { code: 'FINANCE_ALREADY_APPLIED' });
+  finance.applyBalanceTransaction({ ...input, userId: 'another-participant' });
+  assert.equal(repo.getBalance(input.userId), 20);
+  assert.equal(repo.getBalance('another-participant'), 20);
+});
+
+test('débito comum bloqueia negativo e ajuste administrativo confirmado preserva a exceção', () => {
+  const userId = 'negative-policy';
+  repo.setBalance({ userId, amount: 10 });
+  const item = {
+    type: 'manual_remove', userId, amount: -20, reason: 'Fixture',
+    referenceType: 'admin_panel', referenceId: 'negative-policy', createdBy: 'staff'
+  };
+  assert.throws(() => finance.applyBalanceTransaction(item), { code: 'FINANCE_NEGATIVE_CONFIRMATION_REQUIRED' });
+  assert.equal(repo.getBalance(userId), 10);
+  const result = finance.applyBalanceTransaction({ ...item, allowNegative: true });
+  assert.equal(result.afterBalance, -10);
+  assert.equal(repo.getBalance(userId), -10);
+});
+
+test('importação CSV de prévia desatualizada reverte todas as linhas', () => {
+  repo.setBalance({ userId: 'csv-first', amount: 10 });
+  repo.setBalance({ userId: 'csv-stale', amount: 80 });
+  const preview = { changes: [
+    { userId: 'csv-first', before: 10, after: 30 },
+    { userId: 'csv-stale', before: 70, after: 25 }
+  ] };
+  assert.throws(() => csv.applyBalanceImport({ preview, previewId: 'stale-fixture', actorId: 'staff' }), /saldo mudou/i);
+  assert.equal(repo.getBalance('csv-first'), 10);
+  assert.equal(repo.getBalance('csv-stale'), 80);
+});
+
+test('a chave é exigida pelo SQLite e duas conexões lançam uma única vez', async () => {
+  const userId = 'concurrent-credit';
+  assert.throws(() => db.prepare(`
+    INSERT INTO balance_transactions
+      (type, user_id, amount, before_balance, after_balance, reason, created_by)
+    VALUES ('fixture', ?, 1, 0, 1, 'Fixture', 'staff')
+  `).run(userId), /sem chave de idempotencia/);
+
+  const worker = `
+    const finance = require('./src/modules/finance/finance.service');
+    try {
+      finance.applyBalanceTransaction({
+        type: 'quick_deposit', userId: 'concurrent-credit', amount: 20, reason: 'Fixture',
+        referenceType: 'quick_deposit', referenceId: 'concurrent-credit', createdBy: 'staff'
+      });
+      console.log('applied');
+    } catch (error) {
+      if (error.code !== 'FINANCE_ALREADY_APPLIED') throw error;
+      console.log('already-applied');
+    }
+  `;
+  const execute = promisify(execFile);
+  const results = await Promise.all([1, 2].map(() => execute(process.execPath, ['-e', worker], {
+    cwd: path.resolve(__dirname, '..'), timeout: 15000
+  })));
+  assert.deepEqual(results.map(result => result.stdout.trim()).sort(), ['already-applied', 'applied']);
+  assert.equal(repo.getBalance(userId), 20);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM balance_transactions WHERE user_id = ?').pluck().get(userId), 1);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM audit_logs WHERE target_id = ? AND type='balance_quick_deposit'").pluck().get(userId), 1);
+});
+
+test('status final impede sobrescrita por uma operação com status anterior', () => {
+  const userId = 'compare-status';
+  repo.setBalance({ userId, amount: 100 });
+  const { lastInsertRowid: requestId } = finance.requestWithdraw({ userId, amount: 20 });
+  finance.payWithdraw({ requestId, actorId: 'staff' });
+  assert.equal(repo.updateWithdrawStatus({
+    id: requestId, status: 'approved', expectedStatus: 'requested', actorId: 'another-staff'
+  }).changes, 0);
+  assert.equal(repo.getWithdrawRequest(requestId).status, 'paid');
+  assert.throws(() => finance.payWithdraw({ requestId, actorId: 'another-staff' }), /nao esta pendente/);
+  assert.equal(repo.getBalance(userId), 80);
+});
+
+test('CSV confirmado pode registrar negativo e uma repetição não altera o saldo', () => {
+  const userId = 'csv-negative';
+  repo.setBalance({ userId, amount: 10 });
+  const input = { preview: { changes: [{ userId, before: 10, after: -5 }] }, previewId: 'negative-csv', actorId: 'staff' };
+  assert.equal(csv.applyBalanceImport(input)[0].afterBalance, -5);
+  assert.throws(() => csv.applyBalanceImport(input), /saldo mudou/i);
+  assert.equal(repo.getBalance(userId), -5);
+});
+
+test('falha de auditoria ao devolver evento mantém o pedido de pagamento', async t => {
+  const event = eventRepo.createEvent({
+    creatorId: 'creator', title: 'Fixture', description: '', location: 'Fixture',
+    scheduledTime: '2026-11-26T20:00:00Z', tankSlots: 0, healerSlots: 0, supportSlots: 0, dpsSlots: 1
+  });
+  eventRepo.updateEvent(event.id, { status: 'pending_payment' });
+  eventRepo.upsertReview({
+    eventId: event.id, lootTotal: 10, repair: 0, silverBags: 0, taxPercent: 0, netLoot: 10,
+    status: 'pending_approval'
+  });
+  db.exec(`CREATE TEMP TRIGGER fixture_fail_return BEFORE INSERT ON audit_logs
+    WHEN NEW.type = 'event_payment_returned_to_review'
+    BEGIN SELECT RAISE(ABORT, 'fixture: event audit unavailable'); END`);
+  t.after(() => db.exec('DROP TRIGGER fixture_fail_return'));
+  const client = { channels: { fetch: async () => null } };
+  await assert.rejects(events.returnEventToReview({ client, eventId: event.id, actorId: 'staff' }), /event audit unavailable/);
+  assert.equal(eventRepo.getEvent(event.id).status, 'pending_payment');
+  assert.equal(eventRepo.getReview(event.id).status, 'pending_approval');
+});
+
+test('uma confirmação de doação só debita uma vez e nova confirmação pode doar de novo', async () => {
+  const userId = 'campaign-fixture';
+  repo.setBalance({ userId, amount: 100 });
+  db.prepare("INSERT INTO campaigns (code,title,goal_amount) VALUES ('finance-fixture','Fixture',1000)").run();
+  const client = {
+    guilds: { fetch: async () => ({ members: { fetch: async () => null } }) },
+    channels: { fetch: async () => null }
+  };
+  const input = { client, userId, amount: 20, actorId: userId, confirmationId: 'confirmation-one' };
+  const results = await Promise.allSettled([campaigns.donateFromBalance(input), campaigns.donateFromBalance(input)]);
+  assert.equal(results.filter(item => item.status === 'fulfilled').length, 1);
+  assert.equal(results.find(item => item.status === 'rejected').reason.code, 'FINANCE_ALREADY_APPLIED');
+  assert.equal(repo.getBalance(userId), 80);
+  await campaigns.donateFromBalance({ ...input, confirmationId: 'confirmation-two' });
+  assert.equal(repo.getBalance(userId), 60);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM campaign_contributions WHERE user_id = ?').pluck().get(userId), 2);
 });

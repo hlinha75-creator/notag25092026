@@ -99,6 +99,7 @@ async function confirmDraft({ draftId, actorId, client }) {
     reason: draft.reason,
     referenceType: 'balance_reversal',
     referenceId: draft.id,
+    allowNegative: true,
     createdBy: actorId
   }));
   const applied = finance.applyManyTransactions(transactions);

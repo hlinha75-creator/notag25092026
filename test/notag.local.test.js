@@ -212,8 +212,8 @@ test('mescla contas Discord, soma saldo e elimina conflito de nick Albion', () =
   db.prepare('INSERT INTO balances (discord_id, balance) VALUES (?, ?)').run('secondary', 250);
   db.prepare(`
     INSERT INTO balance_transactions
-      (type, user_id, amount, before_balance, after_balance, reason, created_by)
-    VALUES ('manual', 'secondary', 250, 0, 250, 'teste', 'staff')
+      (type, user_id, amount, before_balance, after_balance, reason, created_by, idempotency_key)
+    VALUES ('manual', 'secondary', 250, 0, 250, 'teste', 'staff', 'fixture:linked-account-merge')
   `).run();
 
   const result = accountLinks.mergeAccounts({

@@ -847,33 +847,30 @@ async function handleModal(interaction) {
     const amount = Math.abs(parseSilver(interaction.fields.getTextInputValue('amount')));
     const reason = interaction.fields.getTextInputValue('reason').trim();
     const confirmation = interaction.fields.getTextInputValue('confirmation').trim();
-    const before = financeRepo.getBalance(targetId);
-    const after = before - amount;
-    if (after < 0 && confirmation !== 'CONFIRMAR') {
-      return interaction.editReply({ content: 'Essa retirada deixa saldo negativo. Digite CONFIRMAR no campo de confirmacao.' });
-    }
-    finance.applyBalanceTransaction({
-      type: 'manual_remove',
-      userId: targetId,
-      amount: -amount,
-      reason,
-      referenceType: 'admin_panel',
-      referenceId: null,
-      createdBy: interaction.user.id
-    });
-    await finance.notifyBalanceTransactions({
-      client: interaction.client,
-      transactions: [{
+    let applied;
+    try {
+      applied = finance.applyBalanceTransaction({
+        type: 'manual_remove',
         userId: targetId,
         amount: -amount,
         reason,
-        afterBalance: after
-      }]
+        referenceType: 'admin_panel',
+        referenceId: interaction.id,
+        createdBy: interaction.user.id,
+        allowNegative: confirmation === 'CONFIRMAR'
+      });
+    } catch (error) {
+      if (error.code === 'FINANCE_NEGATIVE_CONFIRMATION_REQUIRED') return interaction.editReply({ content: error.message });
+      throw error;
+    }
+    await finance.notifyBalanceTransactions({
+      client: interaction.client,
+      transactions: [{ userId: targetId, amount: -amount, reason, afterBalance: applied.afterBalance }]
     });
     await safeSend(interaction.client, ids.channels.bankLogs, {
       content: `Saldo retirado de <@${targetId}>: -${formatSilver(amount)} por <@${interaction.user.id}>. Motivo: ${reason}`
     });
-    return interaction.editReply({ content: `Saldo retirado. Novo saldo: ${formatSilver(after)}.` });
+    return interaction.editReply({ content: `Saldo retirado. Novo saldo: ${formatSilver(applied.afterBalance)}.` });
   }
 }
 

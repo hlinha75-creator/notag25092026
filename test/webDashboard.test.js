@@ -106,7 +106,7 @@ test('dashboard reconcilia membros, saldos, campanha e rankings', () => {
   db.prepare("INSERT INTO users (discord_id, discord_name, albion_name, registration_status) VALUES ('u2', 'Discord Dois', 'AlbionDois', 'member')").run();
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u1', 1000)").run();
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u2', 2500)").run();
-  db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by) VALUES ('quick_deposit', 'u1', 1000, 0, 1000, 'Teste', 'staff')").run();
+  db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by, idempotency_key) VALUES ('quick_deposit', 'u1', 1000, 0, 1000, 'Teste', 'staff', 'fixture:dashboard')").run();
   const campaign = db.prepare(`
     INSERT INTO campaigns (code, title, goal_amount, status, role_name, created_by)
     VALUES ('dashboard-test', 'Campanha de teste', 10000, 'open', 'teste', 'staff')
@@ -163,7 +163,7 @@ test('portal entrega somente os dados pessoais e oculta rankings de convidado', 
   const discordId = 'portal-guest-web';
   db.prepare("INSERT OR REPLACE INTO users (discord_id, discord_name, albion_name, registration_status) VALUES (?, 'Convidado Web', 'HeroiPortal', 'guest')").run(discordId);
   db.prepare('INSERT OR REPLACE INTO balances (discord_id, balance) VALUES (?, 4321)').run(discordId);
-  db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by) VALUES ('portal_test', ?, 4321, 0, 4321, 'Crédito pessoal', 'staff')").run(discordId);
+  db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by, idempotency_key) VALUES ('portal_test', ?, 4321, 0, 4321, 'Crédito pessoal', 'staff', 'fixture:portal')").run(discordId);
   const member = { id: discordId, roles: { cache: new Map([['1481251365857525782', {}]]) } };
   const guild = { ownerId: 'owner', members: { async fetch() { return member; } } };
   const client = { guilds: { cache: new Map(), async fetch() { return guild; } } };

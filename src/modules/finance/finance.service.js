@@ -7,13 +7,36 @@ const accountLinks = require('../accounts/accountLinks.service');
 
 const withdrawDrafts = new Map();
 const paymentRequestDrafts = new Map();
+const singleOperationTypes = new Set(['manual_remove', 'campaign_donation', 'withdraw_paid', 'payment_request_approved']);
+const negativeOverrideTypes = new Set(['manual_remove', 'payment_reversal', 'csv_import']);
 
-const applyBalanceTransaction = transaction(({ type, userId, amount, reason, referenceType, referenceId, createdBy }) => {
+const applyBalanceTransaction = transaction(({
+  type, userId, amount, reason, referenceType, referenceId, createdBy, operationId, allowNegative = false
+}) => {
+  const operation = String(operationId ?? referenceId ?? '').trim();
+  if (!operation || !referenceType) throw new Error('Informe a referencia da operacao financeira.');
+  if (!Number.isSafeInteger(amount)) throw new Error('Valor financeiro fora do intervalo inteiro seguro.');
   const originalUserId = userId;
+  // Use the original participant identity. Linked accounts may share one balance and still be separate items in a batch.
+  const idempotencyKey = JSON.stringify([type, referenceType, operation, singleOperationTypes.has(type) ? null : originalUserId]);
+  if (repo.hasTransaction(idempotencyKey)) {
+    const error = new Error('Esta operacao financeira ja foi aplicada.');
+    error.code = 'FINANCE_ALREADY_APPLIED';
+    throw error;
+  }
   userId = accountLinks.resolvePrimaryUserId(userId);
   repo.ensureBalance(userId);
   const beforeBalance = repo.getBalance(userId);
   const afterBalance = beforeBalance + amount;
+  if (!Number.isSafeInteger(afterBalance) || !Number.isSafeInteger(beforeBalance)) {
+    throw new Error('Saldo fora do intervalo inteiro seguro.');
+  }
+  const negativeOverride = amount < 0 && afterBalance < 0;
+  if (negativeOverride && !(allowNegative && negativeOverrideTypes.has(type))) {
+    const error = new Error('Essa retirada deixa saldo negativo. Digite CONFIRMAR no campo de confirmacao.');
+    error.code = 'FINANCE_NEGATIVE_CONFIRMATION_REQUIRED';
+    throw error;
+  }
   repo.setBalance({ userId, amount: afterBalance });
   repo.insertTransaction({
     type,
@@ -24,7 +47,8 @@ const applyBalanceTransaction = transaction(({ type, userId, amount, reason, ref
     reason,
     referenceType,
     referenceId,
-    createdBy
+    createdBy,
+    idempotencyKey
   });
   audit.createAuditLog({
     type: `balance_${type}`,
@@ -33,7 +57,7 @@ const applyBalanceTransaction = transaction(({ type, userId, amount, reason, ref
     beforeValue: beforeBalance,
     afterValue: afterBalance,
     reason,
-    metadata: { amount, referenceType, referenceId, originalUserId }
+    metadata: { amount, referenceType, referenceId, originalUserId, ...(negativeOverride ? { negativeOverride } : {}) }
   });
   return { type, userId, originalUserId, amount, reason, referenceType, referenceId, createdBy, beforeBalance, afterBalance };
 });

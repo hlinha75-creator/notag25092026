@@ -3086,11 +3086,11 @@ function removeParticipantReview({ eventId, actorId, discordId, reason }) {
   });
 }
 
-function submitEventToFinance({ eventId, actorId }) {
+const submitEventToFinance = transaction(({ eventId, actorId }) => {
   const event = repo.getEvent(eventId);
   if (!event || event.status !== 'review') throw new Error('Evento nao esta em revisao.');
   recalculatePayouts(eventId);
-  repo.updateEvent(eventId, { status: 'pending_payment' });
+  transitionFinanceEvent(eventId, 'review', 'pending_payment');
   const review = repo.getReview(eventId);
   if (review) {
     repo.upsertReview({
@@ -3104,15 +3104,15 @@ function submitEventToFinance({ eventId, actorId }) {
     });
   }
   audit.createAuditLog({ type: 'event_submitted_to_finance', actorId, targetId: String(eventId), reason: event.event_code });
-}
+});
 
-async function returnEventToReview({ client, eventId, actorId }) {
+const returnEventToReviewTransaction = transaction(({ eventId, actorId }) => {
   const event = repo.getEvent(eventId);
   if (!event || event.status !== 'pending_payment') throw new Error('Evento nao esta pendente no financeiro.');
   const review = repo.getReview(eventId);
   if (!review) throw new Error('Revisao do evento nao encontrada.');
 
-  repo.updateEvent(eventId, { status: 'review' });
+  transitionFinanceEvent(eventId, 'pending_payment', 'review');
   repo.upsertReview({
     eventId,
     lootTotal: review.loot_total,
@@ -3125,7 +3125,12 @@ async function returnEventToReview({ client, eventId, actorId }) {
   repo.updateReviewMetadata(eventId, {
     review_channel_delete_after: null
   });
+  audit.createAuditLog({ type: 'event_payment_returned_to_review', actorId, targetId: String(eventId), reason: event.event_code });
+  return { event, review };
+});
 
+async function returnEventToReview({ client, eventId, actorId }) {
+  const { event, review } = returnEventToReviewTransaction({ eventId, actorId });
   const channel = review.review_channel_id
     ? await client.channels.fetch(review.review_channel_id).catch(() => null)
     : null;
@@ -3144,8 +3149,13 @@ async function returnEventToReview({ client, eventId, actorId }) {
 
   await syncEventWorkflowMessages(client, eventId);
 
-  audit.createAuditLog({ type: 'event_payment_returned_to_review', actorId, targetId: String(eventId), reason: event.event_code });
   return channel;
+}
+
+function transitionFinanceEvent(eventId, expectedStatus, status) {
+  if (repo.transitionEventStatus({ eventId, expectedStatus, status }).changes !== 1) {
+    throw new Error('O estado financeiro do evento mudou durante a operacao.');
+  }
 }
 
 const approveEventPayment = transaction(({ eventId, actorId }) => {
@@ -3156,7 +3166,7 @@ const approveEventPayment = transaction(({ eventId, actorId }) => {
   const campaignChoices = campaigns.createEventPayoutChoices({ event, participants, actorId });
 
   if (campaignChoices?.decisions?.length) {
-    repo.updateEvent(eventId, { status: 'approved' });
+    transitionFinanceEvent(eventId, 'pending_payment', 'approved');
     repo.markReviewApproved({ eventId, approvedBy: actorId });
     audit.createAuditLog({
       type: 'event_payment_approved_with_campaign_choice',
@@ -3182,7 +3192,7 @@ const approveEventPayment = transaction(({ eventId, actorId }) => {
     const result = finance.applyBalanceTransaction(item);
     transactions.push(result);
   }
-  repo.updateEvent(eventId, { status: 'approved' });
+  transitionFinanceEvent(eventId, 'pending_payment', 'approved');
   repo.markReviewApproved({ eventId, approvedBy: actorId });
   audit.createAuditLog({ type: 'event_payment_approved', actorId, targetId: String(eventId), reason: event.event_code });
   return { transactions, campaignChoices: null };

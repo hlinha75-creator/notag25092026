@@ -813,10 +813,14 @@ function takeImportPreview(id) {
   return session;
 }
 
-const applyBalanceImport = transaction(({ preview, actorId }) => {
+const applyBalanceImport = transaction(({ preview, previewId, actorId }) => {
+  if (!previewId) throw new Error('Informe a referencia da previa de importacao.');
   backupDatabase('before_csv_import');
   const transactions = [];
   for (const change of preview.changes) {
+    if (financeRepo.getBalance(change.userId) !== change.before) {
+      throw new Error('O saldo mudou desde a previa. Gere uma nova previa antes de confirmar.');
+    }
     const diff = change.after - change.before;
     if (diff !== 0) {
       const item = {
@@ -825,11 +829,11 @@ const applyBalanceImport = transaction(({ preview, actorId }) => {
         amount: diff,
         reason: 'Importacao CSV de saldos',
         referenceType: 'csv_import',
-        referenceId: null,
+        referenceId: previewId,
+        allowNegative: true,
         createdBy: actorId
       };
-      finance.applyBalanceTransaction(item);
-      transactions.push(item);
+      transactions.push(finance.applyBalanceTransaction(item));
     }
   }
   audit.createAuditLog({

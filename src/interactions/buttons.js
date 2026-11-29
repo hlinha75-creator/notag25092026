@@ -891,7 +891,8 @@ async function handleButton(interaction) {
       client: interaction.client,
       userId: interaction.user.id,
       amount,
-      actorId: interaction.user.id
+      actorId: interaction.user.id,
+      confirmationId: interaction.message.id
     });
     await finance.notifyBalanceTransactions({ client: interaction.client, transactions: [result.transaction] });
     return interaction.editReply({
@@ -2280,7 +2281,7 @@ async function handleButton(interaction) {
     if (session.actorId !== interaction.user.id) {
       return interaction.reply({ content: 'Somente quem enviou a importacao pode confirmar.', flags: MessageFlags.Ephemeral });
     }
-    const transactions = csv.applyBalanceImport({ preview: session.preview, actorId: interaction.user.id });
+    const transactions = csv.applyBalanceImport({ preview: session.preview, previewId: id, actorId: interaction.user.id });
     await finance.notifyBalanceTransactions({ client: interaction.client, transactions });
     await interaction.message.edit({ content: `Importacao aplicada. ${session.preview.found} saldos processados.`, components: [] }).catch(() => {});
     return interaction.reply({ content: 'CSV importado e saldos atualizados.', flags: MessageFlags.Ephemeral });

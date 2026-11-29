@@ -300,6 +300,12 @@ function updateEvent(id, patch) {
   return getEvent(id);
 }
 
+function transitionEventStatus({ eventId, expectedStatus, status }) {
+  return getDatabase()
+    .prepare('UPDATE events SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?')
+    .run(status, eventId, expectedStatus);
+}
+
 function upsertParticipant({
   eventId,
   discordId,
@@ -1030,6 +1036,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  transitionEventStatus,
   assignCustomDpsWeapon,
   assignVisualCompositionWeapon,
   assignWorldBossSlot,

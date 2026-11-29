@@ -1,6 +1,6 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const ids = require('../config/ids');
-const { getDatabase, transaction } = require('../database/connection');
+const { transaction } = require('../database/connection');
 const audit = require('../modules/audit/audit.repository');
 const accountLinks = require('../modules/accounts/accountLinks.service');
 const finance = require('../modules/finance/finance.service');
@@ -12,16 +12,6 @@ function actionError(message, statusCode = 400) {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
-}
-
-function pendingWithdraw(userId) {
-  return getDatabase().prepare(`
-    SELECT *
-    FROM withdraw_requests
-    WHERE user_id = ? AND status IN ('requested', 'approved')
-    ORDER BY id DESC
-    LIMIT 1
-  `).get(userId) || null;
 }
 
 function parsePortalAmount(rawAmount) {
@@ -55,7 +45,7 @@ const createPortalWithdraw = transaction(({ discordId, rawAmount, note }) => {
   const amount = parsePortalAmount(rawAmount);
   const cleanNote = cleanPortalNote(note);
 
-  const existing = pendingWithdraw(userId);
+  const existing = financeRepo.getPendingWithdrawForUser(userId);
   if (existing) {
     throw actionError(`Você já possui o saque #${existing.id} pendente. Aguarde a conclusão antes de pedir outro.`, 409);
   }

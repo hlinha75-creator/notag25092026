@@ -26,14 +26,18 @@ function setBalance({ userId, amount }) {
     .run(userId, amount);
 }
 
-function insertTransaction({ type, userId, amount, beforeBalance, afterBalance, reason, referenceType, referenceId, createdBy }) {
+function hasTransaction(idempotencyKey) {
+  return Boolean(getDatabase().prepare('SELECT 1 FROM balance_transactions WHERE idempotency_key = ?').get(idempotencyKey));
+}
+
+function insertTransaction({ type, userId, amount, beforeBalance, afterBalance, reason, referenceType, referenceId, createdBy, idempotencyKey }) {
   userId = accountLinks.resolvePrimaryUserId(userId);
   return getDatabase()
     .prepare(`
       INSERT INTO balance_transactions
-        (type, user_id, amount, before_balance, after_balance, reason, reference_type, reference_id, created_by)
+        (type, user_id, amount, before_balance, after_balance, reason, reference_type, reference_id, created_by, idempotency_key)
       VALUES
-        (@type, @userId, @amount, @beforeBalance, @afterBalance, @reason, @referenceType, @referenceId, @createdBy)
+        (@type, @userId, @amount, @beforeBalance, @afterBalance, @reason, @referenceType, @referenceId, @createdBy, @idempotencyKey)
     `)
     .run({
       type,
@@ -44,7 +48,8 @@ function insertTransaction({ type, userId, amount, beforeBalance, afterBalance, 
       reason,
       referenceType: referenceType || null,
       referenceId: referenceId || null,
-      createdBy
+      createdBy,
+      idempotencyKey
     });
 }
 
@@ -223,6 +228,7 @@ module.exports = {
   getPendingWithdrawForUser,
   getPaymentRequest,
   getWithdrawRequest,
+  hasTransaction,
   insertTransaction,
   listAllBalances,
   listActivePositiveBalances,
