@@ -10,7 +10,7 @@ function requireEnv(name) {
 }
 
 function resolveDatabasePath(value = process.env.DATABASE_PATH || './data/notag.sqlite') {
-  const projectRoot = path.resolve(__dirname, '..', '..');
+  const projectRoot = process.env.NOTAG_DEPLOY_ROOT || path.resolve(__dirname, '..', '..');
   if (!value) return path.join(projectRoot, 'data/notag.sqlite');
   return path.isAbsolute(value) ? value : path.resolve(projectRoot, value);
 }

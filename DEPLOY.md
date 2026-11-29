@@ -1,9 +1,9 @@
 # Build, deploy e recuperação
 
-O repositório GitHub é a fonte de código para futuras releases. A integração entra por pull request no `main` protegido. O CI gera o ZIP e o SHA-256 apenas no `main` após as verificações. Uma falha interrompe a geração do artefato. Confirme a identidade e o resultado do CI antes de solicitar autorização de deploy.
+O GitHub é a fonte de código para futuras releases. Os PRs passam pelo CI, que empacota, extrai e verifica as duas variantes. O CI publica a variante de release apenas após push aprovado na `main`. O push da branch candidata publica somente a variante sintética de homologação, com identificação própria e sem integração de deploy.
 
 1. Baixe o ZIP e o checksum do commit aprovado. Compare o SHA-256 antes de extrair.
-2. Compare o commit do manifesto e execute `node scripts/verifyArtifact.js <diretório> <commit> <sha256-do-manifesto>` a partir de um checkout confiável. Use o manifesto do artefato aprovado como referência independente.
+2. Confira o commit em `app/BUILD_INFO.json` no ZIP extraído. Execute `node scripts/verifyArtifact.js <diretório-extraído>/app <commit> <sha256-do-manifesto>`. Use o manifesto do artefato aprovado como referência independente.
 3. Valide Node 22 e a configuração no ambiente de homologação. Faça uma cópia externa verificável da aplicação e do SQLite.
 4. Após autorização, instale o artefato e confira `/health`, o log de inicialização e os arquivos em disco. A identidade em `/health` representa o manifesto declarado. A verificação de arquivos é uma checagem adicional contra alterações manuais.
 5. Em caso de falha, preserve logs e dados recentes. Valide a compatibilidade de esquema antes de reutilizar o artefato anterior. Restaure o banco apenas com autorização, processo parado e após ensaio em cópia.
@@ -14,7 +14,9 @@ O teste de rollback em `test/reconciliation.test.js` usa dois SQLite temporário
 
 Em produção, a política mantém as 30 cópias mais recentes e um ponto por dia UTC dos últimos 30 dias. A data de criação vem do nome gerenciado, de modo que copiar o arquivo não estende sua retenção. Em desenvolvimento, o arquivamento mantém a janela local de sete dias.
 
-O candidato usa `VERSION=latest`, seletor documentado pela Discloud. Ele acompanha o LTS escolhido pelo provedor. A produção observada executava Node 20.20.2, abaixo do mínimo de 22.12 do pacote e da dependência de voz. Antes de aprovar qualquer release, confirme o Node efetivamente resolvido em uma aplicação isolada do provedor. Use o mesmo major no CI e na homologação. Documente a seleção se a Discloud oferecer um valor fixo para Node 22. [Versões da Discloud](https://docs.discloud.com/configurations/discloud.config/versions)
+Em uma criação nova, `VERSION=latest` entregou Node 26.13.1. Uma criação nova com `VERSION=22` entregou Node 20.20.2. O seletor do provedor inicia o bootstrap. O bootstrap baixa o Node 22.23.5 oficial Linux x64, valida SHA-256 antes de extrair, confirma a versão e instala as dependências do app com o lockfile e `--engine-strict`. A dependência de tar com suporte a xz já foi verificada no provedor. O arquivo `.node-version` é a referência de versão do CI. [Versões da Discloud](https://docs.discloud.com/configurations/discloud.config/versions) · [Release oficial do Node](https://nodejs.org/en/blog/release/v22.23.5)
+
+O ZIP contém um manifest npm mínimo na raiz e o aplicativo completo em `app/`. O bootstrap executa o app a partir da raiz do ZIP, onde a Discloud armazena o `.env` e onde o banco relativo continua resolvendo. Os módulos nativos ficam em `app/node_modules`. Ao revisar o Node, confira o release oficial, atualize `.node-version` e o SHA-256 do Linux x64 juntos e repita CI, instalação em uma homologação limpa e reinicialização com a base sintética. Não use aliases flutuantes para o processo do aplicativo.
 
 No painel autenticado do aplicativo, confirme repositório, branch acompanhada e estado do Auto Deploy. O GitHub exibe o workflow de CI e os webhooks do repositório, enquanto a integração por OAuth também é configurada na Discloud. Registre a evidência de ambas as pontas antes de autorizar o primeiro push. [Integração GitHub da Discloud](https://discloud.com/github)
 

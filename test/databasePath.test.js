@@ -25,3 +25,17 @@ test('database path resolves relative to project root', () => {
     delete require.cache[require.resolve('../src/config/env')];
   }
 });
+
+test('deployment wrapper keeps relative SQLite paths at the package root', t => {
+  const previous = process.env.NOTAG_DEPLOY_ROOT;
+  const deploymentRoot = path.join(projectRoot, 'fixture-release');
+  t.after(() => {
+    if (previous === undefined) delete process.env.NOTAG_DEPLOY_ROOT;
+    else process.env.NOTAG_DEPLOY_ROOT = previous;
+  });
+  process.env.NOTAG_DEPLOY_ROOT = deploymentRoot;
+  const { resolveDatabasePath } = require('../src/config/env');
+  assert.equal(resolveDatabasePath('./data/notag.sqlite'), path.join(deploymentRoot, 'data', 'notag.sqlite'));
+  const absolute = path.resolve(projectRoot, 'fixture.sqlite');
+  assert.equal(resolveDatabasePath(absolute), absolute);
+});

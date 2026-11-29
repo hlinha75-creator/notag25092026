@@ -10,4 +10,6 @@
 - Alterações financeiras devem manter estado, saldo e histórico consistentes e suportar repetição segura. Mantenha as migrações aplicadas imutáveis.
 - Documente falhas operacionais relevantes. Classifique erros esperados e evite suprimir os demais.
 - Integre via pull request com todos os checks obrigatórios aprovados. Produza pacotes a partir de um commit do GitHub, valide o manifesto e confirme a versão efetiva do runtime e as integrações de deploy antes da publicação.
+- Em alterações do Node, atualize juntos `.node-version` e o SHA-256 Linux x64 do release oficial no bootstrap. Valide o ZIP, a instalação estrita, o runtime ativo e os módulos nativos na homologação antes de solicitar deploy.
+- Inspecione a variante do pacote e o identificador do aplicativo antes de enviar à Discloud. A homologação usa snapshot sintético, SQLite próprio e Discord simulado. A publicação do pacote de produção requer push na main e a autorização de deploy continua separada.
 - Deploy, restart e restauração de produção exigem autorização explícita. Em incidentes, preserve o estado antes de qualquer intervenção.

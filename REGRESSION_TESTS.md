@@ -14,6 +14,8 @@
 | Startup, SIGTERM real no Linux e chamada do handler por IPC no Windows, com Discord simulado | `test/linuxLifecycle.test.js` |
 | Backup de startup recuperável com a alteração do ciclo anterior e integridade SQLite | `test/linuxLifecycle.test.js` |
 | Backup diário simultâneo, retry e deduplicação após reabrir o SQLite em outro processo | `test/balanceBackup.test.js` |
+| Caminho de SQLite preservado com o aplicativo empacotado em subdiretório | `test/databasePath.test.js` |
+| ZIP Discloud, manifesto, bootstrap e instalação estrita no runtime fixado | Job `Verificar pacote Discloud` |
 
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
 

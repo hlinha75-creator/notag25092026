@@ -23,6 +23,6 @@ function listJavaScript(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = path.join(directory, entry.name);
     if (entry.isDirectory()) return listJavaScript(fullPath);
-    return entry.isFile() && entry.name.endsWith('.js') ? [fullPath] : [];
+    return entry.isFile() && /\.(?:cjs|js)$/.test(entry.name) ? [fullPath] : [];
   });
 }

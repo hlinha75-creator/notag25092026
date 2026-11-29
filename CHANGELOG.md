@@ -11,3 +11,5 @@
 - Reconcilia a retenção de produção, recupera rotinas operacionais ativas e exige identidade válida na regra de proprietário.
 - Exercita o rollback de SQLite com checksum e backup de emergência.
 - Impede disparos concorrentes do mesmo backup CSV dentro de um processo. Exercita retentativa e persistência da deduplicação após reabrir o SQLite.
+- Fixa o Node 22.23.5 pelo pacote Discloud, com distribuição oficial Linux x64 verificada por SHA-256 e instalação estrita do lockfile.
+- Valida no CI a geração e extração das variantes de release e homologação. A variante de homologação usa dados sintéticos e identificador separado.
