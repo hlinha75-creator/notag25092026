@@ -1,5 +1,9 @@
 # Changelog
 
+## Fase 5 · Catálogo e classificação
+
+- Atualizadas as listas de comandos, painéis e permissões a partir do runtime. Classificados os nove módulos fora do entrypoint, com evidência de uso em scripts e testes.
+
 ## Fase 4 · Extrações incrementais
 
 - Extraído o dispatcher de mensagens com teste de contrato dos seis handlers, da ordem de chamada e dos logs de rejeição.

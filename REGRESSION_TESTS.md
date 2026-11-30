@@ -24,6 +24,7 @@
 | Uma mensagem chega aos seis handlers na ordem original, mesmo que um deles rejeite | `test/messageDispatcher.test.js` |
 | Entrada de membro, voz e bloqueio compartilhado mantêm ordem e efeitos | `test/discordListeners.test.js` |
 | Saque do portal, republicação, HTTP, parsing e aplicação ordenada de migrações | `test/phase4Contracts.test.js` |
+| Catálogo diverge quando o registro de comandos ou os grupos de permissões mudam | `test/commandCatalog.test.js` |
 | Prévia abandonada expira e varredura devolve coleções e entradas ao baseline | `test/expiringStore.test.js` |
 
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
