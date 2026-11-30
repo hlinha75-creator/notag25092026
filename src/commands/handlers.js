@@ -213,7 +213,14 @@ async function handleCommand(interaction) {
 
   if (interaction.commandName === 'temporada') {
     const action = interaction.options.getSubcommand();
+    if (action !== 'ranking' && action !== 'pontos') {
+      return interaction.reply({ content: 'Ação de temporada indisponível.', flags: MessageFlags.Ephemeral });
+    }
     const ranking = seasonPoints.calculateSeasonRanking();
+    if (!ranking.available) {
+      return interaction.reply({ content: 'O arquivo histórico da temporada está indisponível.', flags: MessageFlags.Ephemeral });
+    }
+    const archiveDate = ranking.capturedAt.split('-').reverse().join('/');
     const format = (value) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
     if (action === 'ranking') {
@@ -222,7 +229,7 @@ async function handleCommand(interaction) {
       const embed = new EmbedBuilder()
         .setTitle(`Temporada ${ranking.season} - ranking Black`)
         .setDescription([
-          `Snapshot **${ranking.snapshotLabel}** de ${ranking.capturedAt.split('-').reverse().join('/')}.`,
+          `Arquivo histórico **${ranking.snapshotLabel}** de ${archiveDate}.`,
           rows.map((row) => `**#${row.rank}** ${row.name} - **${format(row.totalPoints)}** pts`).join('\n')
         ].join('\n\n'))
         .setColor(0xf2bd4a)
@@ -254,7 +261,7 @@ async function handleCommand(interaction) {
       .addFields(
         { name: 'Rank estimado', value: `#${player.rank}`, inline: true },
         { name: 'Total estimado', value: `${format(player.totalPoints)} pts`, inline: true },
-        { name: 'Snapshot', value: ranking.snapshotLabel, inline: true },
+        { name: 'Arquivo histórico', value: `${ranking.snapshotLabel} · ${archiveDate}`, inline: true },
         { name: 'Por categoria', value: details || 'Sem contribuicoes.', inline: false }
       )
       .setColor(0xf2bd4a)

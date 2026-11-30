@@ -65,6 +65,7 @@ jobs:
             cmp "${root}-smoke/discloud.config" "${root}-smoke/app/discloud.config"
             cmp "${root}-smoke/scripts/discloudBootstrap.cjs" "${root}-smoke/app/scripts/discloudBootstrap.cjs"
             node --check "${root}-smoke/app/src/index.js"
+            node -e 'const { calculateSeasonRanking } = require(process.argv[1]); const ranking = calculateSeasonRanking(); if (!ranking.available || !ranking.rows.length) process.exit(1)' "${root}-smoke/app/src/modules/albion/seasonPoints.service.js"
           done
           node "$RUNNER_TEMP/notag-homologation-smoke/scripts/discloudBootstrap.cjs" --prepare
           git archive --format=tar.gz -o "$RUNNER_TEMP/hml-tests.tar.gz" HEAD test scripts
@@ -77,7 +78,7 @@ jobs:
             ${{ runner.temp }}/notag-release.zip
             ${{ runner.temp }}/notag-release.zip.sha256
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/refatoracao-estrutural' || github.ref == 'refs/heads/codex/fase-2-protecao-financeira')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/refatoracao-estrutural' || github.ref == 'refs/heads/codex/fase-2-protecao-financeira' || github.ref == 'refs/heads/codex/rollback-esquema-93')
         with:
           name: notag-homologacao-${{ github.sha }}
           path: |

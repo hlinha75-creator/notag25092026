@@ -600,6 +600,14 @@ function renderRankings(rankings) {
 
 function renderSeasonRanking(season) {
   if (!season) return;
+  if (!season.available) {
+    document.querySelector('#season-ranking-period').textContent = 'Arquivo histórico da temporada indisponível';
+    document.querySelector('#season-ranking-metrics').replaceChildren();
+    document.querySelector('#season-ranking-table').innerHTML = emptyRow(4, 'Arquivo histórico indisponível.');
+    document.querySelector('#season-ranking-note').textContent = '';
+    setSummary('season-ranking-summary', 0, 0);
+    return;
+  }
   const pointsFormat = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const query = controlValue('season-ranking-search');
   const link = controlValue('ranking-link');
@@ -609,7 +617,7 @@ function renderSeasonRanking(season) {
   ));
   const capturedAt = season.capturedAt ? season.capturedAt.split('-').reverse().join('/') : 'data não informada';
   const missing = Object.values(season.missingRanks || {}).reduce((sum, ranks) => sum + ranks.length, 0);
-  document.querySelector('#season-ranking-period').textContent = `Snapshot ${season.snapshotLabel} · ${capturedAt}`;
+  document.querySelector('#season-ranking-period').textContent = `Arquivo histórico ${season.snapshotLabel} · ${capturedAt}`;
   document.querySelector('#season-ranking-metrics').innerHTML = [
     metricCard('Pontos da guilda', number.format(season.officialGuildPoints), 'Total oficial no snapshot'),
     metricCard('Estimativa distribuída', pointsFormat.format(season.distributedEstimate), 'Somente linhas capturadas'),
