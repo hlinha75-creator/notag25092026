@@ -103,19 +103,18 @@ Cada modulo concentra uma area de negocio.
 
 | Modulo | Responsabilidade |
 | --- | --- |
-| `albion` | sincronizacao Albion e imports semanais |
+| `albion` | sincronização Albion, rankings, killfeed e relatórios de batalha |
 | `audit` | logs de auditoria |
-| `campaigns` | campanha 900m e decisoes de doacao |
+| `campaigns` | campanhas e decisões de doação, com histórico preservado |
 | `csv` | import/export CSV, HTML de saldos, backup de saldos |
 | `deposit` | deposito manual e deposito por lista |
 | `events` | eventos, vagas, voz, loot split, financeiro, carreira |
 | `finance` | saldos, transacoes, saques, pedidos de pagamento |
-| `members` | lista de membros, painel do membro, inatividade |
-| `objectives` | objetivos temporarios |
+| `members` | lista de membros, papéis, verificação e inatividade |
 | `operations` | painel ADM, lembretes, fila de pendencias |
 | `registration` | registro de nick Albion |
 | `reports` | relatorio diario |
-| `setup` | paineis fixos e auditoria/renomeacao de canais |
+| `setup` | painéis fixos e suporte às ferramentas manuais de canais |
 | `tutorials` | tutorial HTML para staff |
 | `voice` | sessoes de voz e recuperacao pos-reinicio |
 

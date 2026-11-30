@@ -454,6 +454,22 @@ Na candidata, os contratos exercitam despacho, entrada de membro e voz, autoriza
 
 Critério de aceite: nenhuma funcionalidade ativa removida e documentação corresponde ao runtime.
 
+O grafo CommonJS foi refeito a partir de `src/index.js`. A revisão incluiu imports em `src`, scripts npm, testes e caminhos de build. Os nove módulos permanecem versionados. A tabela registra o uso identificado e o status para futuras revisões.
+
+| Módulo | Uso encontrado | Classificação |
+| --- | --- | --- |
+| `albion/weekly.service.js` | Nenhum import de entrada. O ranking ativo passa por `dailyPveRanking.service.js`. | Legado preservado |
+| `giveaways/massRaffle.service.js` | Nenhum import de entrada. Sorteios ativos usam os serviços registrados no bootstrap. | Legado preservado |
+| `idleGame/idleGame.service.js` | Nenhum import de entrada. | Legado preservado |
+| `idleGame/idleGame.repository.js` | Importado apenas pelo serviço `idleGame`. | Dependência do legado preservado |
+| `members/memberPanel.service.js` | Nenhum import de entrada. Perfil e onboarding atuais têm caminhos próprios. | Legado preservado |
+| `objectives/objectives.service.js` | Nenhum import de entrada. O comando objetivo está ausente das definições ativas. | Legado preservado |
+| `operations/hideoutDefense.service.js` | Exercitado em `financeIntegrity.test.js` e `notag.local.test.js`. | Histórico coberto por regressão |
+| `setup/channelAudit.js` | Nenhum import de entrada. `scripts/auditChannels.js` tem implementação própria. | Legado preservado |
+| `setup/channelRenamer.js` | Usado por `scripts/renameChannels.js` e por `channelAudit.js`. | Ferramenta manual ativa |
+
+O catálogo em `docs/COMANDOS.md` lista as 19 definições ativas e os oito painéis fixos. A análise estática não cobre scripts externos ou uso manual fora do repositório. Qualquer arquivamento ou remoção depende de autorização específica.
+
 ### Fase 6 — Deploy controlado e rollback
 
 - Deploy manualmente aprovado de artefato versionado.

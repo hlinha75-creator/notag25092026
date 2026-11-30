@@ -67,7 +67,7 @@ jobs:
             node --check "${root}-smoke/app/src/index.js"
           done
           node "$RUNNER_TEMP/notag-homologation-smoke/scripts/discloudBootstrap.cjs" --prepare
-          git archive --format=tar.gz -o "$RUNNER_TEMP/hml-tests.tar.gz" HEAD test scripts
+          git archive --format=tar.gz -o "$RUNNER_TEMP/hml-tests.tar.gz" HEAD test scripts docs/COMANDOS.md
           (cd "$RUNNER_TEMP" && sha256sum hml-tests.tar.gz > hml-tests.tar.gz.sha256)
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -77,7 +77,7 @@ jobs:
             ${{ runner.temp }}/notag-release.zip
             ${{ runner.temp }}/notag-release.zip.sha256
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/refatoracao-estrutural' || github.ref == 'refs/heads/codex/fase-2-protecao-financeira')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/refatoracao-estrutural' || startsWith(github.ref, 'refs/heads/codex/fase-'))
         with:
           name: notag-homologacao-${{ github.sha }}
           path: |
