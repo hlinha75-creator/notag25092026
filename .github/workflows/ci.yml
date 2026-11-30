@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'codex/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/refatoracao-estrutural']
 
 permissions:
   contents: read
@@ -77,7 +77,7 @@ jobs:
             ${{ runner.temp }}/notag-release.zip
             ${{ runner.temp }}/notag-release.zip.sha256
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/refatoracao-estrutural'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/codex/refatoracao-estrutural' || github.ref == 'refs/heads/codex/fase-2-protecao-financeira')
         with:
           name: notag-homologacao-${{ github.sha }}
           path: |

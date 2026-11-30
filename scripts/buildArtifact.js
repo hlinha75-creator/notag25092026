@@ -27,7 +27,7 @@ for (const name of paths.filter(name => allowed.test(name))) {
     }) + '\n');
   }
   if (variant === 'homologation' && name === 'discloud.config') {
-    bytes = Buffer.from(bytes.toString('utf8').replace(/^ID=.*$/m, 'ID=notag-hml-new-49a62')
+    bytes = Buffer.from(bytes.toString('utf8').replace(/^ID=.*$/m, 'ID=notag-hml-8d4a61')
       .replace(/^NAME=.*$/m, 'NAME=NOTAG Ensaio Candidato')
       .replace(/^AUTORESTART=.*$/m, 'AUTORESTART=false'));
   }

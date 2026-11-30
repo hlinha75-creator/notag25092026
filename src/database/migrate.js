@@ -2681,6 +2681,21 @@ const migrations = [
         WHERE code = '900m'
       `).run();
     }
+  },
+  {
+    version: 93,
+    name: 'finance_ledger_idempotency',
+    up(db) {
+      db.exec(`
+        ALTER TABLE balance_transactions ADD COLUMN idempotency_key TEXT;
+        CREATE UNIQUE INDEX idx_balance_transactions_idempotency
+          ON balance_transactions (idempotency_key) WHERE idempotency_key IS NOT NULL;
+        CREATE TRIGGER require_balance_transaction_idempotency
+          BEFORE INSERT ON balance_transactions
+          WHEN NEW.idempotency_key IS NULL OR trim(NEW.idempotency_key) = ''
+          BEGIN SELECT RAISE(ABORT, 'Lancamento financeiro sem chave de idempotencia'); END;
+      `);
+    }
   }
 ];
 

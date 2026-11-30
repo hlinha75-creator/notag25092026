@@ -28,6 +28,21 @@ seed.exec(`
     updated_at TEXT
   );
 
+  -- Reproduz o esquema financeiro legado que já existia na versão 80.
+  CREATE TABLE balance_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    before_balance INTEGER NOT NULL,
+    after_balance INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    reference_type TEXT,
+    reference_id TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TABLE mandatory_rule_campaigns (
     rule_key TEXT PRIMARY KEY,
     guild_id TEXT NOT NULL,

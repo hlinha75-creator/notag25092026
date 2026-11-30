@@ -166,7 +166,8 @@ async function resolveEventPayoutChoice({ client, decisionId, userId, choice, ac
 }
 
 
-const donateFromBalanceTransaction = transaction(({ userId, amount, actorId }) => {
+const donateFromBalanceTransaction = transaction(({ userId, amount, actorId, confirmationId }) => {
+  if (!confirmationId) throw new Error('Confirmacao da doacao ausente.');
   const campaign = repo.getActiveCampaign();
   if (!campaign) throw new Error('Nao ha meta aberta no momento.');
   const value = Math.floor(Number(amount || 0));
@@ -186,6 +187,7 @@ const donateFromBalanceTransaction = transaction(({ userId, amount, actorId }) =
     reason: `Doacao para meta @${campaign.role_name || defaultCampaignRoleName}`,
     referenceType: 'campaign',
     referenceId: String(campaign.id),
+    operationId: confirmationId,
     createdBy: actorId
   });
 
@@ -213,8 +215,8 @@ const donateFromBalanceTransaction = transaction(({ userId, amount, actorId }) =
   return { campaign, transaction: balanceTransaction, contribution };
 });
 
-async function donateFromBalance({ client, userId, amount, actorId }) {
-  const result = donateFromBalanceTransaction({ userId, amount, actorId });
+async function donateFromBalance({ client, userId, amount, actorId, confirmationId }) {
+  const result = donateFromBalanceTransaction({ userId, amount, actorId, confirmationId });
   await grantCampaignRole(client, result.campaign, userId).catch((error) => {
     audit.createAuditLog({ type: 'campaign_role_failed', targetId: userId, reason: error.message });
   });

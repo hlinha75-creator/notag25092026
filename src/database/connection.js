@@ -4,7 +4,6 @@ const Database = require('better-sqlite3');
 const env = require('../config/env');
 
 let db;
-let transactionDepth = 0;
 
 function getDatabase() {
   if (db) return db;
@@ -20,24 +19,10 @@ function getDatabase() {
 }
 
 function transaction(fn) {
+  let execute;
   return (...args) => {
-    const database = getDatabase();
-    if (transactionDepth > 0) {
-      return fn(...args);
-    }
-
-    transactionDepth += 1;
-    database.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn(...args);
-      database.exec('COMMIT');
-      return result;
-    } catch (error) {
-      database.exec('ROLLBACK');
-      throw error;
-    } finally {
-      transactionDepth -= 1;
-    }
+    execute ??= getDatabase().transaction(fn).immediate;
+    return execute(...args);
   };
 }
 
