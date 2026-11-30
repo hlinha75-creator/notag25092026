@@ -53,7 +53,15 @@ function startResourceMonitor(options = {}) {
       const cacheText = cache
         ? ` | Cache guilds ${cache.guilds}, channels ${cache.channels}, members ${cache.members}, users ${cache.users}, messages ${cache.messages}`
         : '';
-      logger(`[RECURSOS]${label ? ` ${label}` : ''} CPU ${cpuPercent.toFixed(1)}% | RAM RSS ${rssMb.toFixed(1)} MB/${RAM_LIMIT_MB} MB | Heap ${(memory.heapUsed / 1048576).toFixed(1)} MB | External ${(memory.external / 1048576).toFixed(1)} MB | ArrayBuffers ${(memory.arrayBuffers / 1048576).toFixed(1)} MB | Handles ${handles} | Requests ${requests} | Event loop p99 ${(delay.percentile(99) / 1e6).toFixed(1)} ms${cacheText}`);
+      const jobs = options.jobMetrics?.() || [];
+      const jobText = jobs.length ? [
+        ` | Jobs total ${jobs.length}, ativos ${jobs.filter(job => job.active).length}`,
+        `falhas ${jobs.reduce((sum, job) => sum + job.failures, 0)}`,
+        `ciclos ignorados ${jobs.reduce((sum, job) => sum + job.skipped, 0)}`,
+        `duração máx. ${Math.max(...jobs.map(job => job.lastDurationMs || 0))} ms`,
+        `atraso máx. ${Math.max(...jobs.map(job => job.lastDelayMs || 0))} ms`
+      ].join(', ') : '';
+      logger(`[RECURSOS]${label ? ` ${label}` : ''} CPU ${cpuPercent.toFixed(1)}% | RAM RSS ${rssMb.toFixed(1)} MB/${RAM_LIMIT_MB} MB | Heap ${(memory.heapUsed / 1048576).toFixed(1)} MB | External ${(memory.external / 1048576).toFixed(1)} MB | ArrayBuffers ${(memory.arrayBuffers / 1048576).toFixed(1)} MB | Handles ${handles} | Requests ${requests} | Event loop p99 ${(delay.percentile(99) / 1e6).toFixed(1)} ms${cacheText}${jobText}`);
       const reachedLevel = WARNING_LEVELS_MB.filter((level) => rssMb >= level).at(-1) || 0;
       if (reachedLevel > warnedLevel) {
         warnLogger(`[RECURSOS] ALERTA: RSS atingiu ${rssMb.toFixed(1)} MB de ${RAM_LIMIT_MB} MB.`);

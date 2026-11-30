@@ -43,7 +43,7 @@ const { syncGuestChannelPermissions } = require('./modules/setup/guestChannelPer
 const { startWebServer } = require('./web/server');
 const { handleInteraction } = require('./interactions/router');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
-const { runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
+const { getTaskMetrics, runTask, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
 
 function backgroundTask(run, errorMessage) {
   return { run, errorMessage };
@@ -68,7 +68,28 @@ if (closedVoiceSessions > 0) {
 }
 
 const client = new Client(createDiscordClientOptions());
-startResourceMonitor({ client });
+startResourceMonitor({ client, jobMetrics: getTaskMetrics });
+
+const recurring = {
+  balanceBackup: backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
+  campaignProgress: backgroundTask(() => campaigns.refreshActiveCampaignProgress(client), 'Falha ao atualizar progresso da campanha:'),
+  campaignPayouts: backgroundTask(() => campaigns.processExpiredEventPayouts(client), 'Falha ao processar escolhas vencidas da campanha:'),
+  identificationQueue: backgroundTask(() => guildVerification.processIdentificationNoticeQueue(client), 'Falha ao processar avisos de regularizacao:'),
+  guildRemovals: backgroundTask(() => guildRemovalCampaign.processDueCampaigns(client), 'Falha ao processar campanhas de remocao da guild:'),
+  guildReminder: backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
+  activityRoles: backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
+  killFeed: backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:'),
+  missionReminders: backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:'),
+  eventRoles: backgroundTask(() => cleanupEventTempRoles(client), 'Falha ao limpar cargos temporarios de eventos:'),
+  mandatoryVoice: backgroundTask(() => mandatoryRules.enforceIfVoiceQuiet(client), 'Falha ao aplicar confirmação das novas regras:'),
+  expiredReviews: backgroundTask(() => events.cleanupExpiredReviewChannels(client), 'Falha ao limpar canais de revisao:'),
+  inactiveEventVoice: backgroundTask(async () => {
+    const result = await events.cleanupInactiveEventVoiceChannels(client);
+    if (result.deleted > 0 || result.failed > 0) {
+      console.log(`[EVENTOS] Salas de voz antigas: ${result.deleted} excluida(s), ${result.occupied} ocupada(s), ${result.failed} falha(s).`);
+    }
+  }, 'Falha ao limpar salas de voz antigas:')
+};
 
 client.on('shardReady', (shardId) => {
   console.log(`[DISCORD] Gateway conectado; shard ${shardId} pronto.`);
@@ -122,14 +143,6 @@ client.once('clientReady', () => {
         .catch((error) => console.error(`[VOZ TEMPORARIA] Falha ao preparar o servidor ${guild.id}:`, error));
     }
   }
-  events.cleanupExpiredReviewChannels(client).catch((error) => console.error('Falha ao limpar canais de revisao:', error));
-  events.cleanupInactiveEventVoiceChannels(client)
-    .then((result) => {
-      if (result.deleted > 0 || result.failed > 0) {
-        console.log(`[EVENTOS] Salas de voz antigas: ${result.deleted} excluida(s), ${result.occupied} ocupada(s), ${result.failed} falha(s).`);
-      }
-    })
-    .catch((error) => console.error('Falha ao limpar salas de voz antigas:', error));
   events.recoverRunningEventsOnStartup(client)
     .then(async (result) => {
       if (result.checked > 0) {
@@ -153,25 +166,27 @@ client.once('clientReady', () => {
     })
     .catch((error) => console.error('Falha ao reconciliar mensagens de eventos:', error));
   void runTasks([
+    recurring.expiredReviews,
+    recurring.inactiveEventVoice,
     backgroundTask(() => retiredContent.removeRetiredOneTimeContent(client), 'Falha ao remover campanha e anúncio de temporada antigos:'),
     backgroundTask(() => balanceIssueReport.upsertQuestionPanel(client), 'Falha ao publicar pergunta sobre erros de saldo:'),
-    backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
-    backgroundTask(() => campaigns.refreshActiveCampaignProgress(client), 'Falha ao atualizar progresso da campanha:'),
-    backgroundTask(() => campaigns.processExpiredEventPayouts(client), 'Falha ao processar escolhas vencidas da campanha:'),
-    backgroundTask(() => guildVerification.processIdentificationNoticeQueue(client), 'Falha ao processar avisos de regularizacao:'),
-    backgroundTask(() => guildRemovalCampaign.processDueCampaigns(client), 'Falha ao processar campanhas de remocao da guild:'),
-    backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
-    backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
-    backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:'),
-    backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:'),
+    recurring.balanceBackup,
+    recurring.campaignProgress,
+    recurring.campaignPayouts,
+    recurring.identificationQueue,
+    recurring.guildRemovals,
+    recurring.guildReminder,
+    recurring.activityRoles,
+    recurring.killFeed,
+    recurring.missionReminders,
     backgroundTask(() => wtb.reconcileOrderMessages(client), 'Falha ao sincronizar anuncios do marketplace:'),
     backgroundTask(async () => {
       await missions.repairMissingMissionImages(client);
       await missions.reconcileMissionMessages(client);
     }, 'Falha ao recuperar mensagens de missoes:'),
     backgroundTask(() => contentPreview.disableOpenPreviews(client), 'Falha ao remover previa de conteudos desativada:'),
-    backgroundTask(() => cleanupEventTempRoles(client), 'Falha ao limpar cargos temporarios de eventos:'),
-    backgroundTask(() => mandatoryRules.enforceIfVoiceQuiet(client), 'Falha ao aplicar confirmação das novas regras:'),
+    recurring.eventRoles,
+    recurring.mandatoryVoice,
     backgroundTask(() => mandatoryRules.updateAnnouncementMessage(client), 'Falha ao atualizar o aviso das novas regras:')
   ]);
 
@@ -180,25 +195,25 @@ client.once('clientReady', () => {
       intervalMs: 60000,
       tasks: [
         backgroundTask(() => events.refreshRunningEventMessages(client), 'Falha ao atualizar eventos em andamento:'),
-        backgroundTask(() => events.cleanupInactiveEventVoiceChannels(client), 'Falha ao limpar salas de voz antigas:'),
-        backgroundTask(() => mandatoryRules.enforceIfVoiceQuiet(client), 'Falha ao aplicar confirmação das novas regras:')
+        recurring.inactiveEventVoice,
+        recurring.mandatoryVoice
       ]
     },
     { intervalMs: 30000, tasks: [backgroundTask(() => events.checkEventStartWarnings(client), 'Falha ao verificar avisos de eventos:')] },
     { intervalMs: 30000, tasks: [backgroundTask(() => giveaways.processDueGiveaways(client), 'Falha ao processar sorteios:')] },
     { intervalMs: 10000, tasks: [backgroundTask(() => constantPlayersRaffle.process(client), 'Falha ao processar o sorteio de jogadores constantes:')] },
-    { intervalMs: 60000, tasks: [backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:')] },
-    { intervalMs: 30000, tasks: [backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:')] },
-    { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => campaigns.processExpiredEventPayouts(client), 'Falha ao processar escolhas vencidas da campanha:')] },
-    { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => campaigns.refreshActiveCampaignProgress(client), 'Falha ao atualizar progresso da campanha:')] },
-    { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => guildVerification.processIdentificationNoticeQueue(client), 'Falha ao processar avisos de regularizacao:')] },
-    { intervalMs: 60 * 1000, tasks: [backgroundTask(() => guildRemovalCampaign.processDueCampaigns(client), 'Falha ao processar campanhas de remocao da guild:')] },
-    { intervalMs: 60 * 60 * 1000, tasks: [backgroundTask(() => events.cleanupExpiredReviewChannels(client), 'Falha ao limpar canais de revisao:')] },
+    { intervalMs: 60000, tasks: [recurring.missionReminders] },
+    { intervalMs: 30000, tasks: [recurring.killFeed] },
+    { intervalMs: 10 * 60 * 1000, tasks: [recurring.campaignPayouts] },
+    { intervalMs: 10 * 60 * 1000, tasks: [recurring.campaignProgress] },
+    { intervalMs: 10 * 60 * 1000, tasks: [recurring.identificationQueue] },
+    { intervalMs: 60 * 1000, tasks: [recurring.guildRemovals] },
+    { intervalMs: 60 * 60 * 1000, tasks: [recurring.expiredReviews] },
     {
       intervalMs: 60 * 60 * 1000,
       tasks: [
-        backgroundTask(() => cleanupEventTempRoles(client), 'Falha ao limpar cargos temporarios de eventos:'),
-        backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
+        recurring.eventRoles,
+        recurring.balanceBackup,
         backgroundTask(() => operations.postDailyAdminReportIfNeeded(client), 'Falha ao enviar relatorio diario ADM:'),
         backgroundTask(() => dailyPveRanking.postDailyPveRankingIfNeeded(client), 'Falha ao publicar Top 5 PvE:'),
         backgroundTask(() => dailyPveRanking.postWeeklyRankingIfNeeded(client), 'Falha ao publicar ranking semanal de fama:')
@@ -207,8 +222,8 @@ client.once('clientReady', () => {
     {
       intervalMs: 60 * 60 * 1000,
       tasks: [
-        backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
-        backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
+        recurring.guildReminder,
+        recurring.activityRoles,
         backgroundTask(() => operations.postWeeklyAlbionReminderIfNeeded(client), 'Falha ao postar lembrete semanal Albion:'),
         backgroundTask(() => operations.postMonthlyInactivityPreviewIfNeeded(client), 'Falha ao postar previa mensal de inatividade:'),
         backgroundTask(() => voice.postWeeklyCoreAwardsIfNeeded(client), 'Falha ao publicar jogadores constantes:')
@@ -243,8 +258,8 @@ client.on('voiceStateUpdate', (oldState, newState) => {
   temporaryVoice.handleVoiceStateUpdate(oldState, newState)
     .catch((error) => console.error('[VOZ TEMPORARIA] Falha ao processar entrada/saida:', error));
 });
-client.on('voiceStateUpdate', (_oldState, newState) => {
-  mandatoryRules.enforceIfVoiceQuiet(newState.client).catch((error) => console.error('Falha ao verificar calls para as novas regras:', error));
+client.on('voiceStateUpdate', () => {
+  void runTask(recurring.mandatoryVoice);
 });
 client.on('voiceStateUpdate', (_oldState, newState) => {
   if (newState.id !== client.user.id || !newState.channelId) return;
