@@ -6,7 +6,7 @@ const retiredSeasonAnnouncementChannelIds = [
   ids.channels.notagChat
 ].filter((channelId, index, channelIds) => channelId && channelIds.indexOf(channelId) === index);
 
-async function deleteDiscordMessage(client, channelId, messageId) {
+async function deleteDiscordMessage(client, channelId, messageId, predicate) {
   if (!channelId || !messageId) return { removed: false, missing: true };
   const channel = await client.channels.fetch(channelId);
   if (!channel?.messages) throw new Error(`Canal ${channelId} não permite localizar mensagens.`);
@@ -19,6 +19,7 @@ async function deleteDiscordMessage(client, channelId, messageId) {
     throw error;
   }
   if (!message) return { removed: false, missing: true };
+  if (predicate && !predicate(message)) return { removed: false, missing: false };
   await message.delete();
   return { removed: true, missing: false };
 }
@@ -33,18 +34,18 @@ function isCampaign900mMessage(message, botUserId) {
 }
 
 function isSeason33AnnouncementMessage(message, botUserId) {
-  if (botUserId && message?.author?.id && message.author.id !== botUserId) return false;
+  if (!botUserId || message?.author?.id !== botUserId) return false;
   const title = message?.embeds?.[0]?.title || '';
-  return /A NOTAG [ÉE] OURO!?.*Temporada\s*33/i.test(title);
+  return /^(?:🏆\s*)?A NOTAG [ÉE] OURO!?\s*(?:[—–-]\s*)?Temporada\s+33$/iu.test(title.trim());
 }
 
-async function deleteRecentMatchingMessages(client, channelId, predicate, removedIds = new Set()) {
+async function deleteRecentMatchingMessages(client, channelId, predicate, removedIds = new Set(), registeredIds = new Set()) {
   const channel = await client.channels.fetch(channelId);
   if (!channel?.messages) throw new Error(`Canal ${channelId} não permite localizar mensagens.`);
   const recent = await channel.messages.fetch({ limit: 100 });
   const messages = typeof recent?.values === 'function' ? [...recent.values()] : [...(recent || [])];
   for (const message of messages) {
-    if (removedIds.has(message.id) || !predicate(message, client.user?.id)) continue;
+    if (removedIds.has(message.id) || registeredIds.has(message.id) || !predicate(message, client.user?.id)) continue;
     await message.delete();
     removedIds.add(message.id);
   }
@@ -63,14 +64,27 @@ async function deleteCampaign900mMessages(client, campaign) {
 
 async function deleteSeason33Announcements(client, savedMessages) {
   const removedIds = new Set();
+  const registeredIds = new Set();
+  const conflictingIds = new Set();
+  const clearedKeys = [];
+  const retired = [];
   for (const saved of savedMessages) {
-    const removal = await deleteDiscordMessage(client, saved.channel_id, saved.message_id);
+    if (registeredIds.has(saved.message_id)) conflictingIds.add(saved.message_id);
+    registeredIds.add(saved.message_id);
+    if (saved.channel_id && saved.message_id && saved.message_key === `season:33:gold:${saved.channel_id}`) retired.push(saved);
+  }
+  for (const saved of retired) {
+    if (conflictingIds.has(saved.message_id)) continue;
+    const removal = await deleteDiscordMessage(client, saved.channel_id, saved.message_id, (message) =>
+      message.id === saved.message_id && isSeason33AnnouncementMessage(message, client.user?.id)
+    );
     if (removal.removed) removedIds.add(saved.message_id);
+    if (removal.removed || removal.missing) clearedKeys.push(saved);
   }
   for (const channelId of retiredSeasonAnnouncementChannelIds) {
-    await deleteRecentMatchingMessages(client, channelId, isSeason33AnnouncementMessage, removedIds);
+    await deleteRecentMatchingMessages(client, channelId, isSeason33AnnouncementMessage, removedIds, registeredIds);
   }
-  return { removed: removedIds.size, missing: removedIds.size === 0 };
+  return { clearedKeys, removed: removedIds.size, missing: removedIds.size === 0 };
 }
 
 async function removeRetiredOneTimeContent(client) {
@@ -91,12 +105,13 @@ async function removeRetiredOneTimeContent(client) {
 
   const seasonMessages = db.prepare(`
     SELECT * FROM persistent_bot_messages
-    WHERE message_key LIKE 'season:%:gold:%'
+    WHERE message_key GLOB 'season:*'
   `).all();
-  result.seasonAnnouncements = seasonMessages.map((saved) => ({ key: saved.message_key }));
-  const seasonRemoval = await deleteSeason33Announcements(client, seasonMessages);
-  for (const saved of seasonMessages) {
-    db.prepare('DELETE FROM persistent_bot_messages WHERE message_key = ?').run(saved.message_key);
+  const { clearedKeys, ...seasonRemoval } = await deleteSeason33Announcements(client, seasonMessages);
+  result.seasonAnnouncements = clearedKeys.map((saved) => ({ key: saved.message_key }));
+  for (const saved of clearedKeys) {
+    db.prepare('DELETE FROM persistent_bot_messages WHERE message_key = ? AND channel_id = ? AND message_id = ?')
+      .run(saved.message_key, saved.channel_id, saved.message_id);
   }
   if (result.seasonAnnouncements.length > 0) {
     result.seasonAnnouncements[result.seasonAnnouncements.length - 1] = {
