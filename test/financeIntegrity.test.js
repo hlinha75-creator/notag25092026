@@ -11,6 +11,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-finance-'));
 process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
 const { getDatabase, transaction } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
+const { backupDatabase } = require('../src/database/backup');
 const finance = require('../src/modules/finance/finance.service');
 const repo = require('../src/modules/finance/finance.repository');
 const csv = require('../src/modules/csv/csv.service');
@@ -216,4 +217,32 @@ test('reprocessar prêmio após vincular outra conta não credita novamente', as
   assert.equal(result.newRewards, 0);
   assert.equal(result.totalRewards, 1);
   assert.equal(repo.getBalance(primaryId), hideout.REWARD_AMOUNT);
+});
+
+test('cópia de reversão posterior à migração preserva saldo, ledger, status e auditoria novos', t => {
+  const userId = 'post-migration-rollback';
+  const before = backupDatabase('fixture_cutover');
+  finance.applyBalanceTransaction({
+    type: 'quick_deposit', userId, amount: 70, reason: 'Fixture',
+    referenceType: 'quick_deposit', referenceId: 'post-migration-deposit', createdBy: 'staff'
+  });
+  const { lastInsertRowid: requestId } = finance.requestWithdraw({ userId, amount: 20 });
+  finance.payWithdraw({ requestId, actorId: 'staff' });
+  const after = backupDatabase('fixture_pre_rollback');
+  const restored = path.join(directory, 'restored-at-rollback.sqlite');
+  fs.copyFileSync(after, restored, fs.constants.COPYFILE_EXCL);
+
+  const obsolete = new Database(before, { readonly: true, fileMustExist: true });
+  const recovery = new Database(restored, { readonly: true, fileMustExist: true });
+  t.after(() => { obsolete.close(); recovery.close(); });
+  assert.equal(obsolete.prepare('SELECT COUNT(*) FROM balance_transactions WHERE user_id = ?').pluck().get(userId), 0);
+  assert.equal(recovery.pragma('integrity_check', { simple: true }), 'ok');
+  assert.deepEqual(recovery.pragma('foreign_key_check'), []);
+  assert.equal(recovery.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get(), 93);
+  assert.equal(recovery.prepare('SELECT balance FROM balances WHERE discord_id = ?').pluck().get(userId), 50);
+  assert.equal(recovery.prepare('SELECT status FROM withdraw_requests WHERE id = ?').pluck().get(requestId), 'paid');
+  const postings = recovery.prepare('SELECT amount, idempotency_key FROM balance_transactions WHERE user_id = ? ORDER BY id').all(userId);
+  assert.deepEqual(postings.map(row => row.amount), [70, -20]);
+  assert.ok(postings.every(row => row.idempotency_key));
+  assert.equal(recovery.prepare('SELECT COUNT(*) FROM audit_logs WHERE target_id = ?').pluck().get(userId), 2);
 });
