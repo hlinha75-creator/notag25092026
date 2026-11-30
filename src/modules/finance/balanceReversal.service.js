@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -12,7 +13,7 @@ const deposit = require('../deposit/deposit.service');
 const finance = require('./finance.service');
 const financeRepo = require('./finance.repository');
 
-const drafts = new Map();
+const drafts = createExpiringStore();
 
 async function createDraft({ actorId, guild, percentage, reason, rawList }) {
   percentage = Number(percentage);

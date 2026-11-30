@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder, ChannelType } = require('discord.js');
 const ids = require('../../config/ids');
 const { transaction } = require('../../database/connection');
@@ -16,7 +17,7 @@ const PROTECTED_ROLE_NAMES = ['staff', 'adm', 'caller', 'recruiter', 'treasurer'
 const PROTECTED_PREFIXES = ['!', '.'];
 const MIN_SIMILARITY = 0.72;
 const AMBIGUOUS_DELTA = 0.06;
-const syncPreviews = new Map();
+const syncPreviews = createExpiringStore();
 let noticeQueueRunning = false;
 
 function db() {

@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { randomUUID } = require('node:crypto');
 const weaponCatalog = require('./customEventWeaponCatalog.service');
 const dpsWeapons = require('./dpsWeaponPool');
@@ -5,7 +6,7 @@ const eventTypes = require('./eventTypes');
 const compositionRules = require('./compositionRules');
 const weaponSelectionModes = require('./weaponSelectionModes');
 
-const drafts = new Map();
+const drafts = createExpiringStore({ ttlMs: 4 * 60 * 60 * 1000 });
 const roleOrder = ['tank', 'healer', 'support', 'dps'];
 const roleLabels = {
   tank: 'Tank',

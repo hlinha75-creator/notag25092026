@@ -1,5 +1,10 @@
 # Changelog
 
+## Fase 3 · Agendamento e estado efêmero
+
+- Compartilha definições das rotinas recorrentes entre inicialização, timers e gatilhos de voz. Evita sobreposição por job e mantém contadores operacionais.
+- Aplica expiração aos rascunhos e prévias em memória. Preserva os prazos próprios e registra a quantidade de entradas no monitor.
+
 ## Fase 2 · Proteção financeira
 
 - Torna atômicos saldo, ledger, status financeiro e auditoria. Usa o estado anterior como condição das transições.

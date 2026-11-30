@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { transaction } = require('../../database/connection');
 const { backupDatabase } = require('../../database/backup');
 const audit = require('../audit/audit.repository');
@@ -5,8 +6,8 @@ const repo = require('./finance.repository');
 const { formatSilver } = require('../../utils/silver');
 const accountLinks = require('../accounts/accountLinks.service');
 
-const withdrawDrafts = new Map();
-const paymentRequestDrafts = new Map();
+const withdrawDrafts = createExpiringStore();
+const paymentRequestDrafts = createExpiringStore();
 const singleOperationTypes = new Set(['manual_remove', 'campaign_donation', 'withdraw_paid', 'payment_request_approved']);
 const negativeOverrideTypes = new Set(['manual_remove', 'payment_reversal', 'csv_import']);
 

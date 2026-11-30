@@ -1,7 +1,8 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { getDatabase, transaction } = require('../../database/connection');
 
-const mergePreviews = new Map();
 const MERGE_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const mergePreviews = createExpiringStore({ ttlMs: MERGE_PREVIEW_TTL_MS });
 
 function resolvePrimaryUserId(userId) {
   const id = String(userId || '').trim();
@@ -100,10 +101,6 @@ function getMergePreview(id, actorId) {
   const preview = mergePreviews.get(String(id));
   if (!preview) throw new Error('Essa confirmacao de mesclagem expirou. Rode /mesclar_contas novamente.');
   if (String(preview.actorId) !== String(actorId)) throw new Error('Essa confirmacao pertence a outro membro da staff.');
-  if (Date.now() - preview.createdAt > MERGE_PREVIEW_TTL_MS) {
-    mergePreviews.delete(String(id));
-    throw new Error('Essa confirmacao de mesclagem expirou. Rode /mesclar_contas novamente.');
-  }
   return preview;
 }
 

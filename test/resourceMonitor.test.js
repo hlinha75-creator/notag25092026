@@ -51,3 +51,21 @@ test('monitor de recursos nao derruba o processo quando memoryUsage retorna ENFI
   assert.match(warnings[0], /ENFILE/);
   monitor.stop();
 });
+
+test('monitor agrega métricas de jobs e prévias junto da memória', () => {
+  const logs = [];
+  const monitor = startResourceMonitor({
+    delay: { enable() {}, disable() {}, reset() {}, percentile: () => 0 },
+    logger: message => logs.push(message),
+    jobMetrics: () => [{ active: false, runs: 3, failures: 1, skipped: 2, lastDurationMs: 55, lastDelayMs: 8 }],
+    expiringStoreMetrics: () => ({ stores: 1, entries: 4 }),
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn() {}
+  });
+  try {
+    monitor.sample();
+    assert.match(logs.at(-1), /RAM RSS.*execuções 3.*falhas 1.*ciclos ignorados 2.*55 ms.*8 ms.*Rascunhos e prévias 4 em 1 coleções/);
+  } finally {
+    monitor.stop();
+  }
+});

@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -44,8 +45,8 @@ const roleConfigs = {
 const eventRoles = Object.keys(roleConfigs);
 const eventVoiceMoveSettleMs = process.env.NODE_ENV === 'test' ? 0 : 2500;
 const eventVoiceMoveRetrySettleMs = process.env.NODE_ENV === 'test' ? 0 : 1200;
-const lootReviewCorrectionDrafts = new Map();
 const lootReviewCorrectionDraftLifetimeMs = 10 * 60 * 1000;
+const lootReviewCorrectionDrafts = createExpiringStore({ ttlMs: lootReviewCorrectionDraftLifetimeMs });
 let inactiveEventVoiceCleanupPromise = null;
 const pingContentIndexMessageKey = 'ping-content:event-index';
 const pingContentAutoIndexEnabled = false;
@@ -2559,13 +2560,7 @@ function createLootReviewCorrectionDraft({ eventId, actorId, reviewMessageId, lo
 }
 
 function getLootReviewCorrectionDraft(draftId) {
-  const draft = lootReviewCorrectionDrafts.get(draftId);
-  if (!draft) return null;
-  if (Date.now() - draft.createdAt > lootReviewCorrectionDraftLifetimeMs) {
-    lootReviewCorrectionDrafts.delete(draftId);
-    return null;
-  }
-  return draft;
+  return lootReviewCorrectionDrafts.get(draftId) || null;
 }
 
 function confirmLootReviewCorrection({ draftId, actorId }) {

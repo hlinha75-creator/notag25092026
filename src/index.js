@@ -44,6 +44,7 @@ const { startWebServer } = require('./web/server');
 const { handleInteraction } = require('./interactions/router');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
 const { getTaskMetrics, runTask, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
+const { getExpiringStoreMetrics } = require('./runtime/expiringStore');
 
 function backgroundTask(run, errorMessage) {
   return { run, errorMessage };
@@ -68,7 +69,7 @@ if (closedVoiceSessions > 0) {
 }
 
 const client = new Client(createDiscordClientOptions());
-startResourceMonitor({ client, jobMetrics: getTaskMetrics });
+startResourceMonitor({ client, jobMetrics: getTaskMetrics, expiringStoreMetrics: getExpiringStoreMetrics });
 
 const recurring = {
   balanceBackup: backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
