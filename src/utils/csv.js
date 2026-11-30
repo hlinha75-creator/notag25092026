@@ -12,44 +12,54 @@ function toCsv(rows, columns) {
   return [header, ...body].join('\n');
 }
 
-function parseCsv(text) {
+function detectDelimiter(text) {
+  const firstLine = String(text || '').split(/\r?\n/).find((line) => line.trim()) || '';
+  const candidates = ['\t', ';', ','];
+  return candidates
+    .map((delimiter) => ({ delimiter, count: firstLine.split(delimiter).length }))
+    .sort((a, b) => b.count - a.count)[0]?.delimiter || ',';
+}
+
+function parseDelimitedRecords(text, delimiter) {
   const rows = [];
-  let current = '';
+  let cell = '';
   let row = [];
   let inQuotes = false;
-
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
     const next = text[i + 1];
-
     if (char === '"' && inQuotes && next === '"') {
-      current += '"';
+      cell += '"';
       i += 1;
     } else if (char === '"') {
       inQuotes = !inQuotes;
-    } else if (char === ',' && !inQuotes) {
-      row.push(current);
-      current = '';
+    } else if (char === delimiter && !inQuotes) {
+      row.push(cell);
+      cell = '';
     } else if ((char === '\n' || char === '\r') && !inQuotes) {
       if (char === '\r' && next === '\n') i += 1;
-      row.push(current);
-      if (row.some((cell) => cell !== '')) rows.push(row);
+      row.push(cell);
+      if (row.some((value) => value !== '')) rows.push(row);
       row = [];
-      current = '';
+      cell = '';
     } else {
-      current += char;
+      cell += char;
     }
   }
+  row.push(cell);
+  if (row.some((value) => value !== '')) rows.push(row);
+  return rows;
+}
 
-  row.push(current);
-  if (row.some((cell) => cell !== '')) rows.push(row);
-
-  const [headers, ...data] = rows;
+function parseCsv(text) {
+  const [headers, ...data] = parseDelimitedRecords(text, ',');
   if (!headers) return [];
   return data.map((cells) => Object.fromEntries(headers.map((header, index) => [header.trim(), cells[index] || ''])));
 }
 
 module.exports = {
+  detectDelimiter,
+  parseDelimitedRecords,
   parseCsv,
   toCsv
 };

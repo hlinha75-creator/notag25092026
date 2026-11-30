@@ -2,7 +2,7 @@ const { EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { getDatabase, transaction } = require('../../database/connection');
 const { formatFame } = require('./fame.service');
-const { requestAlbionJson } = require('./albionApi.service');
+const { requestAlbionJson, wait } = require('./albionApi.service');
 
 const DEFAULT_API_BASE = 'https://gameinfo-ams.albiononline.com/api/gameinfo';
 const GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
@@ -165,10 +165,6 @@ async function fetchPlayerFame(name, options) {
   );
   if (normalizeGuildName(player?.GuildName) !== normalizeGuildName(GUILD_NAME)) return null;
   return extractFame(player, match.Name || name);
-}
-
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function fetchAlbionJson(url, action, options) {

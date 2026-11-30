@@ -1,3 +1,5 @@
+const { detectDelimiter, parseDelimitedRecords } = require('../../utils/csv');
+const { normalizeAlbionKey } = require('./albionKey');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const crypto = require('node:crypto');
 const { getDatabase, transaction } = require('../../database/connection');
@@ -12,18 +14,6 @@ const KIND_LABELS = {
   bank: 'Banco da guilda'
 };
 
-function normalizeName(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-}
-
-function normalizeHeader(value) {
-  return normalizeName(value);
-}
-
 function clean(value) {
   return String(value ?? '').replace(/^"|"$/g, '').trim();
 }
@@ -32,56 +22,18 @@ function hash(value) {
   return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
 }
 
-function detectDelimiter(text) {
-  const firstLine = String(text || '').split(/\r?\n/).find((line) => line.trim()) || '';
-  return ['\t', ';', ',']
-    .map((delimiter) => ({ delimiter, count: firstLine.split(delimiter).length }))
-    .sort((a, b) => b.count - a.count)[0]?.delimiter || ',';
-}
-
-function parseRows(text, delimiter) {
-  const rows = [];
-  let cell = '';
-  let row = [];
-  let inQuotes = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
-    if (char === '"' && inQuotes && next === '"') {
-      cell += '"';
-      index += 1;
-    } else if (char === '"') {
-      inQuotes = !inQuotes;
-    } else if (char === delimiter && !inQuotes) {
-      row.push(cell);
-      cell = '';
-    } else if ((char === '\n' || char === '\r') && !inQuotes) {
-      if (char === '\r' && next === '\n') index += 1;
-      row.push(cell);
-      if (row.some((value) => value !== '')) rows.push(row);
-      row = [];
-      cell = '';
-    } else {
-      cell += char;
-    }
-  }
-  row.push(cell);
-  if (row.some((value) => value !== '')) rows.push(row);
-  return rows;
-}
-
 function parseDelimitedRows(text) {
   const raw = String(text || '').replace(/^\uFEFF/, '');
-  const parsed = parseRows(raw, detectDelimiter(raw));
+  const parsed = parseDelimitedRecords(raw, detectDelimiter(raw));
   const [headers, ...data] = parsed;
   if (!headers) return [];
   return data.map((cells) => Object.fromEntries(headers.map((header, index) => [clean(header), cells[index] || ''])));
 }
 
 function firstByAliases(row, aliases) {
-  const accepted = new Set(aliases.map(normalizeHeader));
+  const accepted = new Set(aliases.map(normalizeAlbionKey));
   for (const [key, value] of Object.entries(row)) {
-    if (accepted.has(normalizeHeader(key))) return value;
+    if (accepted.has(normalizeAlbionKey(key))) return value;
   }
   return '';
 }
@@ -103,7 +55,7 @@ function linkedUsers() {
     SELECT lower(albion_name) AS albion_key, discord_id
     FROM users
     WHERE albion_name IS NOT NULL AND trim(albion_name) <> ''
-  `).all().map((row) => [normalizeName(row.albion_key), row.discord_id]));
+  `).all().map((row) => [normalizeAlbionKey(row.albion_key), row.discord_id]));
 }
 
 function latestFoodRows() {
@@ -127,7 +79,7 @@ function previewFood(sourceRows) {
   for (let index = 0; index < sourceRows.length; index += 1) {
     const source = sourceRows[index];
     const albionName = clean(firstByAliases(source, ['player', 'character name', 'jogador']));
-    const albionKey = normalizeName(albionName);
+    const albionKey = normalizeAlbionKey(albionName);
     if (!albionKey) {
       errors.push({ line: index + 2, message: 'Jogador não informado.' });
       continue;
@@ -209,7 +161,7 @@ function previewHistory(sourceRows) {
     const actionType = historyAction(rawReason);
     const { targetName, targetMissing } = parseHistoryTarget(rawReason, actorName, actionType);
     const roleMatch = rawReason.match(/^(?:assigned|unassigned|removed) \[b\](.*?)\[\/b\]/i);
-    const eventKey = hash(`${eventAt}|${normalizeName(actorName)}|${rawReason}`);
+    const eventKey = hash(`${eventAt}|${normalizeAlbionKey(actorName)}|${rawReason}`);
     if (rowsByKey.has(eventKey)) {
       inputDuplicates += 1;
       continue;
@@ -278,7 +230,7 @@ function previewBank(sourceRows) {
       errors.push({ line: index + 2, message: `${reason}: sinal do valor incompatível.` });
       continue;
     }
-    const eventKey = hash(`${eventAt}|${normalizeName(playerName)}|${reason}|${amount}`);
+    const eventKey = hash(`${eventAt}|${normalizeAlbionKey(playerName)}|${reason}|${amount}`);
     if (rowsByKey.has(eventKey)) {
       inputDuplicates += 1;
       continue;

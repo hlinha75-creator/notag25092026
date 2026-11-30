@@ -14,6 +14,9 @@ const portal = require('../src/web/portal-finance.service');
 const events = require('../src/modules/events/events.service');
 const eventRepo = require('../src/modules/events/events.repository');
 const { createRequestHandler } = require('../src/web/server');
+const { previewPveFame } = require('../src/modules/albion/fame.service');
+const { previewOperationalData } = require('../src/modules/albion/operationalData.service');
+const { parseCsv } = require('../src/utils/csv');
 
 migrate();
 test.after(() => {
@@ -80,4 +83,14 @@ test('página pública mantém cache, cabeçalhos e navegação', async (t) => {
   assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.equal(response.headers.get('x-frame-options'), 'DENY');
   assert.equal((await response.text()).match(/data-notag-site-nav/g)?.length, 1);
+});
+
+test('importações mantêm aspas, separadores, quebras de linha e normalização de Albion', () => {
+  const fame = previewPveFame('\uFEFFJôgador;PvE\r\n" Ás;d""Ouro ";850\r\n');
+  assert.deepEqual(fame.rows, [{ albionName: 'Ás;d"Ouro', albionKey: 'asdouro', pveFame: 850 }]);
+  const food = previewOperationalData('Jôgador\tValor\tCargo\n"Ás\tOuro"\t800\t"Cargo\nExtra"\n', { kind: 'food' });
+  assert.equal(food.rows[0].albionKey, 'asouro');
+  assert.equal(food.rows[0].guildRole, 'Cargo\nExtra');
+  assert.equal(food.rows[0].amount, 800);
+  assert.deepEqual(parseCsv(' A ,B\r\n"x,y","z""w"\r\n\r\n'), [{ A: 'x,y', B: 'z"w' }]);
 });
