@@ -25,6 +25,8 @@
 | Entrada de membro, voz e bloqueio compartilhado mantêm ordem e efeitos | `test/discordListeners.test.js` |
 | Saque do portal, republicação, HTTP, parsing e aplicação ordenada de migrações | `test/phase4Contracts.test.js` |
 | Catálogo diverge quando o registro de comandos ou os grupos de permissões mudam | `test/commandCatalog.test.js` |
+| Limpeza da temporada 33 preserva mensagens de outras temporadas, autoria e referências ambíguas após duas execuções | `test/retiredContent.test.js` |
+| Ranking distingue arquivo ausente, inválido e histórico válido. O CI abre o ranking de cada variante empacotada | `test/seasonRanking.test.js` e job de pacote Discloud |
 | Prévia abandonada expira e varredura devolve coleções e entradas ao baseline | `test/expiringStore.test.js` |
 
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.

@@ -21,8 +21,9 @@ for (const name of paths.filter(name => allowed.test(name))) {
   if (variant === 'homologation' && name.startsWith('resources/previews/')) continue;
   let bytes = git('show', commit + ':' + name);
   if (variant === 'homologation' && name === 'data/season33/snapshot-final.json') {
+    const { season, capturedAt } = JSON.parse(bytes.toString('utf8'));
     bytes = Buffer.from(JSON.stringify({
-      season: 33, guild: 'Homologação', snapshotLabel: 'Fixture sintética',
+      season, capturedAt, guild: 'Homologação', snapshotLabel: 'Fixture sintética', officialGuildPoints: 1,
       categories: [{ name: 'Guild Challenge', totalAmount: 1, seasonPoints: 1, rows: [{ player: 'Fixture', amount: 1 }] }]
     }) + '\n');
   }
