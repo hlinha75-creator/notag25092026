@@ -37,7 +37,10 @@ test('remove campanha 900m e anúncios antigos da season sem permitir republica�
       components: [],
       delete: async () => deleted.push('campaign-duplicate')
     }],
-    ['season-message', { id: 'season-message', delete: async () => deleted.push('season-message') }]
+    ['season-message', {
+      id: 'season-message', author: { id: 'bot-user' }, embeds: [{ title: '🏆 A NOTAG É OURO! — Temporada 33' }],
+      delete: async () => deleted.push('season-message')
+    }]
   ]);
   const channels = {
     announcements: {
@@ -92,4 +95,43 @@ test('remove anúncio da season 33 mesmo sem registro no banco', async () => {
 
   assert.deepEqual(deleted, ['orphan-season-message']);
   assert.equal(result.seasonAnnouncements.at(-1).removed, 1);
+});
+
+test('limpeza é idempotente e preserva outras temporadas e referências ambíguas', async () => {
+  const db = getDatabase();
+  const channelId = require('../src/config/ids').channels.campaignAnnouncements;
+  const add = db.prepare('INSERT INTO persistent_bot_messages (message_key, channel_id, message_id) VALUES (?, ?, ?)');
+  add.run('season:33:gold:' + channelId, channelId, 'wrong-title');
+  add.run('season:34:gold:' + channelId, channelId, 'new');
+  add.run('season:330:gold:' + channelId, channelId, 'prefix');
+  add.run('season:33:gold:wrong-channel', channelId, 'mismatched-key');
+  const deleted = [];
+  const messages = new Map();
+  for (const [id, title, owner] of [
+    ['old', '🏆 A NOTAG É OURO! — Temporada 33', 'bot-user'],
+    ['wrong-title', '🏆 A NOTAG É OURO! — Temporada 34', 'bot-user'],
+    ['new', '🏆 A NOTAG É OURO! — Temporada 33', 'bot-user'],
+    ['prefix', '🏆 A NOTAG É OURO! — Temporada 330', 'bot-user'],
+    ['orphan-prefix', '🏆 A NOTAG É OURO! — Temporada 330', 'bot-user'],
+    ['mismatched-key', '🏆 A NOTAG É OURO! — Temporada 33', 'bot-user'],
+    ['mixed', '🏆 A NOTAG É OURO! — Temporada 33 e 34', 'bot-user'],
+    ['no-author', '🏆 A NOTAG É OURO! — Temporada 33', null],
+    ['member', '🏆 A NOTAG É OURO! — Temporada 33', 'member']
+  ]) {
+    messages.set(id, { id, author: owner && { id: owner }, embeds: [{ title }], delete: async () => {
+      assert.ok(messages.delete(id));
+      deleted.push(id);
+    } });
+  }
+  const client = { user: { id: 'bot-user' }, channels: { fetch: async (id) => ({
+    send: async () => assert.fail('arquivamento publicou uma mensagem'),
+    messages: { fetch: async (query) => id !== channelId ? new Map() :
+      typeof query === 'string' ? messages.get(query) : new Map(messages) }
+  }) } };
+  await retiredContent.removeRetiredOneTimeContent(client);
+  await retiredContent.removeRetiredOneTimeContent(client);
+  assert.deepEqual(deleted, ['old']);
+  assert.equal(messages.size, 8);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM persistent_bot_messages WHERE message_key GLOB 'season:*'").pluck().get(), 4);
+  db.prepare("DELETE FROM persistent_bot_messages WHERE message_key GLOB 'season:*'").run();
 });

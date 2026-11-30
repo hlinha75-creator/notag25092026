@@ -24,12 +24,43 @@ function normalize(value) {
 }
 
 function loadSnapshot() {
-  if (!cached) cached = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+  if (cached) return cached;
+  try {
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    cached = validSnapshot(snapshot) ? { snapshot } : { unavailableReason: 'invalid' };
+  } catch (error) {
+    if (error.code === 'ENOENT') cached = { unavailableReason: 'missing' };
+    else if (error instanceof SyntaxError) cached = { unavailableReason: 'invalid' };
+    else throw error;
+  }
+  if (cached.unavailableReason) {
+    console.warn(`[TEMPORADA] Arquivo histórico indisponível (${cached.unavailableReason}).`);
+  }
   return cached;
 }
 
+function validSnapshot(snapshot) {
+  const date = snapshot?.capturedAt;
+  const captured = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date) : null;
+  return snapshot?.season === 33
+    && typeof snapshot.snapshotLabel === 'string' && snapshot.snapshotLabel.trim() !== ''
+    && captured && Number.isFinite(captured.getTime()) && captured.toISOString().slice(0, 10) === date
+    && captured.getTime() <= Date.now()
+    && Number.isFinite(snapshot.officialGuildPoints) && snapshot.officialGuildPoints >= 0
+    && Array.isArray(snapshot.categories) && snapshot.categories.length > 0
+    && snapshot.categories.every((category) => typeof category?.name === 'string' && category.name.trim() !== ''
+      && Number.isFinite(category.totalAmount) && category.totalAmount > 0
+      && Number.isFinite(category.seasonPoints) && category.seasonPoints >= 0
+      && Array.isArray(category.rows)
+      && category.rows.every((row) => typeof row?.player === 'string' && row.player.trim() !== ''
+        && Number.isFinite(row.amount) && row.amount >= 0));
+}
+
 function calculateSeasonRanking() {
-  const snapshot = loadSnapshot();
+  const { snapshot, unavailableReason } = loadSnapshot();
+  if (!snapshot) {
+    return { available: false, unavailableReason, season: 33, capturedAt: null, rows: [], categories: [] };
+  }
   const players = new Map();
   const categories = snapshot.categories.map((category) => {
     let visibleAmount = 0;
@@ -75,6 +106,7 @@ function calculateSeasonRanking() {
 
   rows.forEach((row, index) => { row.rank = index + 1; });
   return {
+    available: true,
     season: snapshot.season,
     guild: snapshot.guild,
     snapshotLabel: snapshot.snapshotLabel,

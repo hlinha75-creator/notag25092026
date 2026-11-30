@@ -1,5 +1,14 @@
 # Changelog
 
+## Fase 6 · Correções de temporada
+
+- A limpeza da temporada 33 exige chave histórica exata, identidade da mensagem, autoria do bot e título completo. Referências conflitantes e anúncios de outras temporadas são preservados.
+- O pacote sintético usa a data do arquivo histórico versionado. Discord e web identificam o ranking como arquivo e apresentam indisponibilidade quando a captura estiver ausente ou inválida.
+
+## Fase 6 · Preparação da publicação
+
+- Documentada a ordem de integração dos drafts, verificação do artefato, corte financeiro, observação e retorno com preservação das escritas posteriores.
+
 ## Fase 5 · Catálogo e classificação
 
 - Atualizadas as listas de comandos, painéis e permissões a partir do runtime. Classificados os nove módulos fora do entrypoint, com evidência de uso em scripts e testes.

@@ -244,6 +244,14 @@ function renderRankings(data) {
 
   if (state.rankingCategory === 'season') {
     const season = data.rankings.season;
+    if (!season?.available) {
+      document.querySelector('#personal-ranks').replaceChildren();
+      document.querySelector('#member-ranking-table').innerHTML = '<tr><td colspan="3" class="empty-cell">Arquivo histórico da temporada indisponível.</td></tr>';
+      scoreHeading.textContent = 'Pontos estimados';
+      note.hidden = true;
+      return;
+    }
+    const archiveDate = season.capturedAt.split('-').reverse().join('/');
     const own = season?.own;
     document.querySelector('#personal-ranks').innerHTML = [
       metric('Minha posição', own ? `#${own.rank}` : '—', own ? `${decimal.format(own.totalPoints)} pontos` : 'Sem pontuação Black', '#f2bd4a', 'ranking-summary-card active'),
@@ -254,7 +262,7 @@ function renderRankings(data) {
     const rows = (season?.rows || []).filter((row) => !query || row.name.toLowerCase().includes(query));
     document.querySelector('#member-ranking-table').innerHTML = rows.length ? seasonRankingRows(rows, data.profile.albionName) : '<tr><td colspan="3" class="empty-cell">Nenhum jogador encontrado.</td></tr>';
     scoreHeading.textContent = 'Pontos estimados';
-    note.textContent = 'Estimativa proporcional baseada somente nos rankings Black do Guild Might. Totais exibidos pelo jogo em k/m podem gerar pequena margem de arredondamento.';
+    note.textContent = `Arquivo histórico da temporada ${season.season}, de ${archiveDate}. Estimativa proporcional baseada nos rankings Black do Guild Might.`;
     note.hidden = false;
     return;
   }

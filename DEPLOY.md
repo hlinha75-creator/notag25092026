@@ -34,3 +34,40 @@ docker run --rm --network none notag-homologacao
 A instalação das dependências acontece no build. A execução fica sem rede externa, volumes ou credenciais reais. O ensaio de ciclo de vida usa um SQLite descartável e simula o login do Discord enquanto usa o servidor HTTP real em loopback. O Linux recebe SIGTERM do sistema. No Windows o fixture aciona o mesmo handler por IPC.
 
 No WSL2, extraia um `git archive` em diretório próprio no sistema Linux e instale a distribuição verificada de Node 22 no diretório de ensaio. Execute `npm ci --engine-strict` durante a preparação. Rode os testes com usuário sem privilégios, ambiente limpo e namespace de rede com apenas loopback. Registre versão do Node, ABI, glibc, integridade do SQLite e a execução do teste de SIGTERM. A versão de Linux observada na produção serve de referência para a compatibilidade de módulos nativos.
+
+## Plano consolidado de publicação futura
+
+Estado do plano em 30/11/2026. A integração, a janela de manutenção, o deploy e uma eventual restauração em produção dependem de aprovação explícita. O Auto Deploy fica desativado. Use a capacidade de homologação permanente já disponível.
+
+### Revisão e cadeia de integração
+
+| Ordem | Candidata | Base da revisão | Conteúdo |
+| --- | --- | --- | --- |
+| 1 | [PR #1](https://github.com/hlinha75-creator/notag25092026/pull/1) | `main` | Reconciliação, runtime fixado e proteção da publicação |
+| 2 | [PR #2](https://github.com/hlinha75-creator/notag25092026/pull/2) | `codex/refatoracao-estrutural` | Proteção financeira e migração 93 |
+| 3 | [PR #3](https://github.com/hlinha75-creator/notag25092026/pull/3) | `codex/fase-2-protecao-financeira` | Agendamento, expiração e métricas |
+| 4 | [PR #4](https://github.com/hlinha75-creator/notag25092026/pull/4) | `codex/fase-3-agendamento` | Extrações e contratos |
+| 5 | [PR #5](https://github.com/hlinha75-creator/notag25092026/pull/5) | `codex/fase-4-despacho` | Catálogo, classificação e kit de homologação |
+| 6 | `codex/fase-6-plano-publicacao` | `codex/fase-5-catalogo` | Plano de corte, observação e recuperação |
+
+1. Antes da integração, compare o SHA da `main` atual e os diffs dos drafts com as revisões aprovadas. Confirme a proteção da branch, o CI obrigatório e a configuração da Discloud. Registre quem aprova a integração, quem aprova o corte e quem pode autorizar rollback.
+2. Com autorização, integre da base para o topo e reaponte o draft seguinte para a `main` a cada passo. Preserve a ancestralidade dos commits quando a política permitir. Se a política exigir squash, reproduza somente o delta do PR seguinte sobre a nova `main` em uma candidata e confira o conteúdo e o CI antes de integrar. Exija o CI no SHA resultante de cada integração.
+3. Preserve o artefato intermediário que já inclui a Fase 2 e valide-o como opção de retorno para esquema 93. O candidato anterior à migração continua útil para o cenário sem novas escritas e com restauração expressamente aprovada. Capture o pacote que está efetivamente em produção para este cenário.
+4. Planeje um único corte para o artefato final aprovado. Baixe os ZIPs, hashes e manifestos pelo CI, confira os arquivos extraídos e guarde cópias verificáveis fora da retenção temporária de artifacts. Homologue o SHA final com a variante sintética, Node fixado, instalação estrita, SQLite, reinício, backups e a suíte completa.
+
+### Corte e verificação da migração
+
+1. Defina a janela, o responsável por autorizar continuação e o canal de registro do incidente. Durante a janela autorizada, interrompa todos os escritores da aplicação, inclusive Discord, HTTP e rotinas agendadas. Confirme a ausência de uma segunda instância.
+2. Gere uma cópia SQLite consistente depois da última escrita, usando a API de backup. Registre SHA-256, versão do esquema, último ID do ledger, totais de pedidos e auditoria e resumo de `scripts/checkFinanceReconciliation.js`. Valide `integrity_check` e `foreign_key_check` em cópia. Confirme disponibilidade do artefato efetivo anterior e do backup externo verificado.
+3. Em uma cópia isolada desse ponto de corte, aplique a migração com o binário candidato. Compare registros financeiros por hash e contagem. Use o ponto atual como referência e mantenha identificáveis os 42 débitos e nove negativos históricos do inventário original. Investigue variações antes de prosseguir. Confira a versão 93, o índice de idempotência e a rejeição de lançamentos novos sem chave. Preserve as chaves nulas históricas.
+4. Após autorização de deploy, instale o artefato escolhido. Confirme commit, SHA do manifesto, Node e estado de SQLite em `/health` e nos logs. Verifique arquivos em disco pelo manifesto aprovado. Faça smoke tests autorizados de Discord, OAuth e papéis, web, eventos e consultas financeiras usando contas e dados adequados ao ensaio. Reserve operações que movimentam saldo para a homologação sintética.
+5. Acompanhe a janela de inicialização, ao menos dois ciclos dos jobs horários e a próxima rotina diária de backup. Compare RSS, CPU, p99 do event loop, falhas e duração dos jobs, ciclos ignorados e tamanho das coleções temporárias com o baseline anterior disponível. Use os alertas existentes de RSS em 350, 400 e 450 MB como sinais para inspeção. Interrompa a progressão se identidade, integridade, permissões, invariantes financeiras ou retenção divergirem.
+
+### Rollback e preservação das escritas
+
+1. Pare os escritores. Preserve logs, horário, commits, manifestos e o SQLite mais recente por backup consistente. Registre o último ID do ledger, a janela desde o corte e os estados vinculados de pedidos e auditoria. Faça todas as verificações em cópias restritas.
+2. **Antes de haver novas escritas:** se o esquema novo estiver íntegro, prefira o artefato de retorno compatível com 93. Use o artefato anterior à migração com o snapshot pré-corte somente se tiver confirmado ausência de novas escritas, compatibilidade e autorizado a restauração.
+3. **Após qualquer escrita ou quando houver dúvida:** mantenha o estado mais recente no esquema 93. Compare no backup os lançamentos, saldos, chaves, pedidos, auditorias e demais mudanças vinculadas ao período. Teste a reabertura com o artefato intermediário da Fase 2. Se o ensaio falhar, mantenha a pausa de escritas e prepare uma correção compatível com o esquema 93. Uma restauração de ponto anterior exige um procedimento de recuperação que inclua as dependências das escritas, validado em cópia e aprovado separadamente.
+4. Reabra o tráfego somente após confirmar integridade, compatibilidade, identidade do artefato e os smoke tests aplicáveis. Registre o resultado da decisão, o checkpoint restaurado e os hashes. Preserve tanto o backup pré-corte quanto o backup mais recente.
+
+O ensaio anterior em homologação demonstrou a preservação de crédito, débito, saldo, pedido pago e auditoria a partir de um backup no esquema 93. Efeitos externos já enviados ao Discord precisam de verificação operacional. O teste de rollback em cópia, o CI e a homologação são evidências de preparação. O aceite da Fase 6 requer a futura confirmação de versão e comportamento em produção.

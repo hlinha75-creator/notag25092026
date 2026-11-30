@@ -15,6 +15,7 @@ function seasonPortalRanking(albionName) {
   const ranking = seasonPoints.calculateSeasonRanking();
   const own = albionName ? seasonPoints.findSeasonPlayer(albionName) : null;
   return {
+    available: ranking.available,
     season: ranking.season,
     snapshotLabel: ranking.snapshotLabel,
     capturedAt: ranking.capturedAt,

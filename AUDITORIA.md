@@ -480,6 +480,8 @@ O catálogo em `docs/COMANDOS.md` lista as 19 definições ativas e os oito pain
 
 Critério de aceite: comportamento testado em produção e versão comprovável.
 
+O plano consolidado está em [DEPLOY.md](DEPLOY.md#plano-consolidado-de-publicação-futura). O candidato da Fase 2 serve de referência para o artefato de retorno compatível com o esquema 93. A validação em produção e o aceite final permanecem condicionados à autorização de integração, corte e deploy.
+
 ## 10. Documentação permanente a criar/atualizar após aprovação
 
 - `AGENTS.md`: regras obrigatórias de diagnóstico, escopo, testes, idempotência, proteção de dados, commits e deploy.
