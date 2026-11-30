@@ -3,6 +3,9 @@
 ## Fase 4 · Extrações incrementais
 
 - Extraído o dispatcher de mensagens com teste de contrato dos seis handlers, da ordem de chamada e dos logs de rejeição.
+- Extraídos os listeners de membros e voz, as transações de saque do portal, a localização de publicações e as respostas HTTP.
+- Reutilizados o parser delimitado, a normalização de chaves Albion e a espera do cliente Albion. As políticas de retentativa do Discord preservam seus limites próprios.
+- Separadas as definições de migração em dois arquivos, com as 91 versões, o SQL e a ordem preservados.
 
 ## Fase 3 · Agendamento e estado efêmero
 

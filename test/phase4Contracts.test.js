@@ -94,3 +94,15 @@ test('importações mantêm aspas, separadores, quebras de linha e normalizaçã
   assert.equal(food.rows[0].amount, 800);
   assert.deepEqual(parseCsv(' A ,B\r\n"x,y","z""w"\r\n\r\n'), [{ A: 'x,y', B: 'z"w' }]);
 });
+
+test('migrações agrupadas mantêm ordem, nomes e registros já aplicados', () => {
+  const db = getDatabase();
+  const readApplied = () => db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version').all();
+  const applied = readApplied();
+  const versions = Array.from({ length: 93 }, (_, index) => index + 1).filter((version) => ![87, 89].includes(version));
+  assert.deepEqual(applied.map((row) => row.version), versions);
+  assert.equal(applied.at(-1).name, 'finance_ledger_idempotency');
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'require_balance_transaction_idempotency'").get());
+  migrate();
+  assert.deepEqual(readApplied(), applied);
+});
