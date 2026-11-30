@@ -1,5 +1,9 @@
 # Changelog
 
+## Fase 4 · Extrações incrementais
+
+- Extraído o dispatcher de mensagens com teste de contrato dos seis handlers, da ordem de chamada e dos logs de rejeição.
+
 ## Fase 3 · Agendamento e estado efêmero
 
 - Compartilha definições das rotinas recorrentes entre inicialização, timers e gatilhos de voz. Evita sobreposição por job e mantém contadores operacionais.

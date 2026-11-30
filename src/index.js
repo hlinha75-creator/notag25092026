@@ -9,7 +9,6 @@ if (env.nodeEnv === 'production') {
 const ids = require('./config/ids');
 const { createDiscordClientOptions } = require('./config/discordClientOptions');
 const commandDefinitions = require('./commands/definitions');
-const roamingSpring = require('./commands/roamingSpring');
 const { migrate } = require('./database/migrate');
 const { backupDatabase } = require('./database/backup');
 const registration = require('./modules/registration/registration.service');
@@ -30,7 +29,6 @@ const campaigns = require('./modules/campaigns/campaigns.service');
 const guildReverification = require('./modules/members/guildReverification.service');
 const activityRoles = require('./modules/members/activityRoles.service');
 const guildRemovalCampaign = require('./modules/members/guildRemovalCampaign.service');
-const noGuildMemberCommand = require('./modules/members/noGuildMemberCommand.service');
 const memberOnboarding = require('./modules/tutorials/memberOnboarding.service');
 const springHideout = require('./modules/community/springHideout.service');
 const giveaways = require('./modules/giveaways/giveaways.service');
@@ -42,6 +40,7 @@ const retiredContent = require('./modules/setup/retiredContent.service');
 const { syncGuestChannelPermissions } = require('./modules/setup/guestChannelPermissions');
 const { startWebServer } = require('./web/server');
 const { handleInteraction } = require('./interactions/router');
+const { handleMessageCreate } = require('./interactions/messageDispatcher');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
 const { getTaskMetrics, runTask, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
 const { getExpiringStoreMetrics } = require('./runtime/expiringStore');
@@ -270,14 +269,7 @@ client.on('voiceStateUpdate', (_oldState, newState) => {
 });
 client.on('interactionCreate', handleInteraction);
 client.on('channelDelete', temporaryVoice.handleChannelDelete);
-client.on('messageCreate', (message) => {
-  roamingSpring.handleMessage(message).catch((error) => console.error('Falha ao executar !roamingspring:', error));
-  noGuildMemberCommand.handleMessage(message).catch((error) => console.error('Falha ao executar !noguildmember:', error));
-  guildVerification.handleDirectNickReply(message).catch((error) => console.error('Falha ao tratar resposta de nick por DM:', error));
-  missions.handleMissionMessage(message).catch((error) => console.error('Falha ao transformar mensagem em missao:', error));
-  wtb.handleOrderMessage(message).catch((error) => console.error('Falha ao transformar mensagem em anuncio do marketplace:', error));
-  mandatoryRules.handleStaffMessage(message).catch((error) => console.error('Falha ao publicar aviso obrigatório:', error));
-});
+client.on('messageCreate', handleMessageCreate);
 
 process.on('unhandledRejection', (error) => {
   console.error('Unhandled rejection:', error);
