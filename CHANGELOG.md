@@ -1,5 +1,9 @@
 # Changelog
 
+## Fase 6 · Preparação da publicação
+
+- Documentada a ordem de integração dos drafts, verificação do artefato, corte financeiro, observação e retorno com preservação das escritas posteriores.
+
 ## Fase 5 · Catálogo e classificação
 
 - Atualizadas as listas de comandos, painéis e permissões a partir do runtime. Classificados os nove módulos fora do entrypoint, com evidência de uso em scripts e testes.
