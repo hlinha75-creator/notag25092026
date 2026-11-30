@@ -444,6 +444,8 @@ Critério de aceite: não há sobreposição comprovada e os Maps retornam ao ba
 
 Critério de aceite: mesmas respostas, registros e efeitos externos antes/depois, medidos por testes.
 
+Na candidata, os contratos exercitam despacho, entrada de membro e voz, autorização, auditoria e notificação de saque, reaproveitamento de mensagem de evento, resposta HTTP e parsing. A divisão preservou byte a byte as 91 definições de migração com LF, na mesma ordem. SHA-256 das definições concatenadas `c8fb26d5dac58a817438244de9f7c0f797e63687a2a6190837365fc555052959`. As retentativas HTTP do Albion continuam centralizadas. As retentativas do gateway Discord tratam outro protocolo e ficam com sua política própria.
+
 ### Fase 5 — Limpeza autorizada
 
 - Classificar os nove módulos não alcançáveis.

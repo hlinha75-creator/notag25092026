@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'codex/**']
   pull_request:
-    branches: [main, 'codex/refatoracao-estrutural', 'codex/fase-2-protecao-financeira']
+    branches: [main, 'codex/refatoracao-estrutural', 'codex/fase-*']
 
 permissions:
   contents: read

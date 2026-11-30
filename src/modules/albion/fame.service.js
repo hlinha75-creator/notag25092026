@@ -1,3 +1,5 @@
+const { detectDelimiter, parseDelimitedRecords } = require('../../utils/csv');
+const { normalizeAlbionKey } = require('./albionKey');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { getDatabase, transaction } = require('../../database/connection');
@@ -37,7 +39,7 @@ function previewFameTotals(text, { sourceName = null, actorId = null } = {}) {
     .map((row) => {
       const total = row.totalFame || row.pveFame + row.pvpFame + row.gatheringFame + row.craftingFame;
       return {
-        albionKey: normalizeName(row.albionName),
+        albionKey: normalizeAlbionKey(row.albionName),
         albionName: row.albionName,
         totalFame: total,
         pveFame: row.pveFame,
@@ -74,7 +76,7 @@ function previewPveFame(text, { sourceName = null, actorId = null } = {}) {
   for (const sourceRow of rows) {
     const albionName = clean(firstByAliases(sourceRow, ['player', 'character name', 'character_name', 'nome', 'nick', 'albion', 'albion_name', 'jogador']));
     const pveFame = parseFameNumber(firstByAliases(sourceRow, ['amount', 'pve', 'pve fame', 'fama pve', 'fame pve']));
-    const albionKey = normalizeName(albionName);
+    const albionKey = normalizeAlbionKey(albionName);
     if (albionKey) byName.set(albionKey, { albionKey, albionName, pveFame });
   }
   const uniqueRows = [...byName.values()].sort((a, b) => b.pveFame - a.pveFame || a.albionName.localeCompare(b.albionName));
@@ -108,7 +110,7 @@ function previewCategoryFame(text, { category, sourceName = null, actorId = null
     SELECT lower(albion_name) AS albion_key, discord_id
     FROM users
     WHERE albion_name IS NOT NULL AND trim(albion_name) <> ''
-  `).all().map((row) => [normalizeName(row.albion_key), row.discord_id]));
+  `).all().map((row) => [normalizeAlbionKey(row.albion_key), row.discord_id]));
 
   const parsed = [];
   const errors = [];
@@ -116,7 +118,7 @@ function previewCategoryFame(text, { category, sourceName = null, actorId = null
   for (let index = 0; index < sourceRows.length; index += 1) {
     const sourceRow = sourceRows[index];
     const albionName = clean(firstByAliases(sourceRow, ['player', 'character name', 'character_name', 'nome', 'nick', 'albion', 'albion_name', 'jogador']));
-    const albionKey = normalizeName(albionName);
+    const albionKey = normalizeAlbionKey(albionName);
     const amountRaw = firstByAliases(sourceRow, ['amount', 'valor', 'fame', 'fama']);
     const sourceRank = parseOptionalInteger(firstByAliases(sourceRow, ['rank', 'posição', 'posicao']));
     const guildRole = clean(firstByAliases(sourceRow, ['guild role', 'guild_role', 'role', 'cargo']));
@@ -436,7 +438,7 @@ function confirmComponents(previewId) {
 }
 
 function getFameByAlbionName(albionName) {
-  const key = normalizeName(albionName);
+  const key = normalizeAlbionKey(albionName);
   if (!key) return null;
   return getDatabase()
     .prepare('SELECT * FROM albion_fame_totals WHERE albion_key = ?')
@@ -539,58 +541,19 @@ function normalizeFameRow(row) {
 }
 
 function firstByAliases(row, aliases) {
-  const normalizedAliases = new Set(aliases.map(normalizeHeader));
+  const normalizedAliases = new Set(aliases.map(normalizeAlbionKey));
   for (const [key, value] of Object.entries(row)) {
-    if (normalizedAliases.has(normalizeHeader(key))) return value;
+    if (normalizedAliases.has(normalizeAlbionKey(key))) return value;
   }
   return '';
 }
 
 function parseDelimitedRows(text) {
   const raw = String(text || '').replace(/^\uFEFF/, '');
-  const rows = parseRows(raw, detectDelimiter(raw));
+  const rows = parseDelimitedRecords(raw, detectDelimiter(raw));
   const [headers, ...data] = rows;
   if (!headers) return [];
   return data.map((cells) => Object.fromEntries(headers.map((header, index) => [clean(header), cells[index] || ''])));
-}
-
-function detectDelimiter(text) {
-  const firstLine = String(text || '').split(/\r?\n/).find((line) => line.trim()) || '';
-  const candidates = ['\t', ';', ','];
-  return candidates
-    .map((delimiter) => ({ delimiter, count: firstLine.split(delimiter).length }))
-    .sort((a, b) => b.count - a.count)[0]?.delimiter || ',';
-}
-
-function parseRows(text, delimiter) {
-  const rows = [];
-  let cell = '';
-  let row = [];
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i];
-    const next = text[i + 1];
-    if (char === '"' && inQuotes && next === '"') {
-      cell += '"';
-      i += 1;
-    } else if (char === '"') {
-      inQuotes = !inQuotes;
-    } else if (char === delimiter && !inQuotes) {
-      row.push(cell);
-      cell = '';
-    } else if ((char === '\n' || char === '\r') && !inQuotes) {
-      if (char === '\r' && next === '\n') i += 1;
-      row.push(cell);
-      if (row.some((value) => value !== '')) rows.push(row);
-      row = [];
-      cell = '';
-    } else {
-      cell += char;
-    }
-  }
-  row.push(cell);
-  if (row.some((value) => value !== '')) rows.push(row);
-  return rows;
 }
 
 function parseFameNumber(value) {
@@ -665,22 +628,6 @@ function trimDecimal(value) {
 
 function clean(value) {
   return String(value || '').replace(/^"|"$/g, '').trim();
-}
-
-function normalizeHeader(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-}
-
-function normalizeName(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
 }
 
 module.exports = {
