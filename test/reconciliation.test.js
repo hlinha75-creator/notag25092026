@@ -146,6 +146,11 @@ test('startup recupera anúncios ativos e preserva as rotinas periódicas docume
     process: new EventEmitter()
   });
   assert.ok(initialJobs && groups);
+  const scheduledJobs = groups.flatMap(group => group.tasks);
+  for (const job of initialJobs) {
+    const scheduled = scheduledJobs.find(item => item.errorMessage === job.errorMessage);
+    if (scheduled) assert.equal(job, scheduled, job.errorMessage);
+  }
   // Call only the recovered jobs. Discord, SQLite and timers use test doubles.
   const marketplace = initialJobs.find(job => job.errorMessage.includes('marketplace'));
   assert.ok(marketplace);

@@ -1,9 +1,10 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const crypto = require('node:crypto');
 const { getDatabase, transaction } = require('../../database/connection');
 const { backupDatabase } = require('../../database/backup');
 const audit = require('../audit/audit.repository');
 
-const previews = new Map();
+const previews = createExpiringStore();
 const KINDS = new Set(['food', 'guild_history', 'bank']);
 const KIND_LABELS = {
   food: 'Alimento',

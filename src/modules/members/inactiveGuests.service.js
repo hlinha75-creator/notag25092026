@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -10,7 +11,7 @@ const { getDatabase } = require('../../database/connection');
 const audit = require('../audit/audit.repository');
 const { toCsv } = require('../../utils/csv');
 
-const previews = new Map();
+const previews = createExpiringStore();
 const defaultDaysMin = 30;
 const protectedRoles = ['adm', 'staff', 'treasurer', 'caller', 'recruiter'];
 
@@ -30,7 +31,7 @@ async function createPreview({ guild, actorId, daysMin = defaultDaysMin, expires
     candidates,
     summary: summarize(rows)
   };
-  previews.set(preview.id, preview);
+  previews.set(preview.id, preview, Date.parse(preview.expiresAt));
   return preview;
 }
 
@@ -371,10 +372,6 @@ function takePreview(id, actorId) {
   const preview = previews.get(id);
   if (!preview) throw new Error('Previa expirada. Gere uma nova verificacao.');
   if (!preview.shared && preview.actorId !== actorId) throw new Error('Essa previa foi criada por outra pessoa.');
-  if (Date.parse(preview.expiresAt) < Date.now()) {
-    previews.delete(id);
-    throw new Error('Previa expirada. Gere uma nova verificacao.');
-  }
   previews.delete(id);
   return preview;
 }

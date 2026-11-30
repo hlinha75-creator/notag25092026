@@ -20,6 +20,8 @@
 | Confirmação única de doação, CSV desatualizado, negativo confirmado e devolução de evento com falha de auditoria | `test/financeIntegrity.test.js` |
 | Reconciliação identifica divergência materializada sem classificar negativo histórico como erro aritmético | `test/financeReconciliation.test.js` |
 | Reprocessamento de recompensa da defesa após vínculo de conta preserva um único crédito | `test/financeIntegrity.test.js` |
+| Bootstrap e timer compartilham bloqueio por job, outros jobs continuam e falha libera retentativa | `test/taskScheduler.test.js` e `test/reconciliation.test.js` |
+| Prévia abandonada expira e varredura devolve coleções e entradas ao baseline | `test/expiringStore.test.js` |
 
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
 

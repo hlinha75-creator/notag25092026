@@ -1,9 +1,10 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder, EmbedBuilder } = require('discord.js');
 const { getDatabase, transaction } = require('../../database/connection');
 const { toCsv } = require('../../utils/csv');
 const { htmlReportAttachment } = require('../../utils/htmlReport');
 
-const previews = new Map();
+const previews = createExpiringStore();
 
 function previewPveRank(text, { weekKey = currentWeekKey(), sourceName = null, actorId = null } = {}) {
   const rows = parseDelimitedRows(text);

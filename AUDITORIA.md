@@ -430,6 +430,12 @@ Critério de aceite: repetição da mesma operação não altera saldo e toda fa
 
 Critério de aceite: não há sobreposição comprovada e os Maps retornam ao baseline após expiração.
 
+#### Evidências da Fase 3
+
+- O teste controlado reproduziu uma tarefa simultânea quando o bootstrap e o timer dispararam durante a mesma execução. A mesma definição agora é compartilhada entre esses gatilhos e, para as regras obrigatórias, também pelo listener de voz. O bloqueio é por job e a falha libera a próxima tentativa.
+- A confirmação de depósito continuava disponível após uma hora. Rascunhos e prévias migrados expiram em até uma hora por padrão, com varredura por um timer compartilhado. O assistente de evento tem quatro horas. Mesclagem, correção de loot e campanhas de inatividade preservam seus prazos específicos.
+- O monitor de recursos registra contagens de execução relevante, falhas, sobreposições evitadas, atraso, duração, RAM e entradas temporárias. O ensaio com relógio controlado confirmou o retorno das coleções ao baseline. O bloqueio vale dentro de um processo. Múltiplas réplicas exigem coordenação adicional.
+
 ### Fase 4 — Extrações incrementais
 
 - Separar primeiro dispatcher/listeners, depois finanças, eventos e web.

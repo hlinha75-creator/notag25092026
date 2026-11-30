@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { backupDatabase } = require('../../database/backup');
@@ -11,7 +12,7 @@ const registrationRepo = require('../registration/registration.repository');
 const finance = require('../finance/finance.service');
 const voiceRepo = require('../voice/voice.repository');
 
-const importPreviews = new Map();
+const importPreviews = createExpiringStore();
 
 function exactSilver(amount) {
   return `${new Intl.NumberFormat('pt-BR').format(Number(amount || 0))} prata`;

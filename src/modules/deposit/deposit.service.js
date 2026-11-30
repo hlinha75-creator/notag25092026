@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -13,7 +14,7 @@ const { calculateNetLoot } = require('../events/lootCalculator');
 const { formatSilver } = require('../../utils/silver');
 const { safeSend } = require('../../utils/discord');
 
-const drafts = new Map();
+const drafts = createExpiringStore();
 
 function createDraft({ actorId, lootTotal, repair, silverBags, taxPercent }) {
   const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;

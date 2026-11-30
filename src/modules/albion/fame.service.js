@@ -1,10 +1,11 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { getDatabase, transaction } = require('../../database/connection');
 const audit = require('../audit/audit.repository');
 const { htmlReportAttachment } = require('../../utils/htmlReport');
 const { formatSilver } = require('../../utils/silver');
 
-const previews = new Map();
+const previews = createExpiringStore();
 
 const categoryColumns = {
   pve: 'pve_fame',

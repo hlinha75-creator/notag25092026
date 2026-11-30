@@ -1,3 +1,4 @@
+const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder, EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const audit = require('../audit/audit.repository');
@@ -5,7 +6,7 @@ const repo = require('./registration.repository');
 const { parseCsv, toCsv } = require('../../utils/csv');
 const { safeSend } = require('../../utils/discord');
 
-const guildVerificationPreviews = new Map();
+const guildVerificationPreviews = createExpiringStore();
 
 async function handleGuildMemberAdd(member) {
   repo.upsertUser({
