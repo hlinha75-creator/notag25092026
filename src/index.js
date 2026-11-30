@@ -11,7 +11,6 @@ const { createDiscordClientOptions } = require('./config/discordClientOptions');
 const commandDefinitions = require('./commands/definitions');
 const { migrate } = require('./database/migrate');
 const { backupDatabase } = require('./database/backup');
-const registration = require('./modules/registration/registration.service');
 const voice = require('./modules/voice/voice.service');
 const temporaryVoice = require('./modules/voice/temporaryVoice.service');
 const events = require('./modules/events/events.service');
@@ -29,7 +28,6 @@ const campaigns = require('./modules/campaigns/campaigns.service');
 const guildReverification = require('./modules/members/guildReverification.service');
 const activityRoles = require('./modules/members/activityRoles.service');
 const guildRemovalCampaign = require('./modules/members/guildRemovalCampaign.service');
-const memberOnboarding = require('./modules/tutorials/memberOnboarding.service');
 const springHideout = require('./modules/community/springHideout.service');
 const giveaways = require('./modules/giveaways/giveaways.service');
 const constantPlayersRaffle = require('./modules/giveaways/constantPlayersRaffle.service');
@@ -38,11 +36,10 @@ const wtb = require('./modules/marketplace/wtb.service');
 const contentPreview = require('./modules/events/contentPreview.service');
 const retiredContent = require('./modules/setup/retiredContent.service');
 const { syncGuestChannelPermissions } = require('./modules/setup/guestChannelPermissions');
+const { registerDiscordListeners } = require('./interactions/discordListeners');
 const { startWebServer } = require('./web/server');
-const { handleInteraction } = require('./interactions/router');
-const { handleMessageCreate } = require('./interactions/messageDispatcher');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
-const { getTaskMetrics, runTask, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
+const { getTaskMetrics, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
 const { getExpiringStoreMetrics } = require('./runtime/expiringStore');
 
 function backgroundTask(run, errorMessage) {
@@ -239,37 +236,7 @@ client.on('error', (error) => {
 
 const webServer = startWebServer(client);
 
-client.on('guildMemberAdd', registration.handleGuildMemberAdd);
-client.on('guildMemberAdd', (member) => {
-  activityRoles.handleGuildMemberAdd(member).catch((error) => console.error('Falha ao aplicar cargo NOVO:', error));
-  memberOnboarding.sendWelcomeGuide(member).catch((error) => console.error('Falha ao enviar guia inicial:', error));
-});
-client.on('guildMemberRemove', registration.handleGuildMemberRemove);
-client.on('messageDelete', (message) => {
-  events.handleEventPublicationDeleted(message).catch((error) => {
-    console.error('Falha ao registrar exclusao de publicacao de evento:', error);
-  });
-});
-client.on('guildMemberUpdate', (oldMember, newMember) => {
-  mandatoryRules.handleMemberUpdate(oldMember, newMember).catch((error) => console.error('Falha ao proteger o cargo Membro pelas regras:', error));
-});
-client.on('voiceStateUpdate', voice.handleVoiceStateUpdate);
-client.on('voiceStateUpdate', (oldState, newState) => {
-  temporaryVoice.handleVoiceStateUpdate(oldState, newState)
-    .catch((error) => console.error('[VOZ TEMPORARIA] Falha ao processar entrada/saida:', error));
-});
-client.on('voiceStateUpdate', () => {
-  void runTask(recurring.mandatoryVoice);
-});
-client.on('voiceStateUpdate', (_oldState, newState) => {
-  if (newState.id !== client.user.id || !newState.channelId) return;
-  newState.disconnect('O bot nao deve permanecer em canais de voz').catch((error) => {
-    console.error(`Falha ao retirar o bot da call no servidor ${newState.guild.id}:`, error);
-  });
-});
-client.on('interactionCreate', handleInteraction);
-client.on('channelDelete', temporaryVoice.handleChannelDelete);
-client.on('messageCreate', handleMessageCreate);
+registerDiscordListeners(client, { mandatoryVoiceTask: recurring.mandatoryVoice });
 
 process.on('unhandledRejection', (error) => {
   console.error('Unhandled rejection:', error);
