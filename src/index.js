@@ -1,11 +1,15 @@
-const {
-  Client,
-  GatewayIntentBits,
-  Partials
-} = require('discord.js');
+const { Client } = require('discord.js');
 const env = require('./config/env');
+const { publicBuildInfo } = require('./runtime/buildInfo');
+const { configurationProblems } = require('./config/validate');
+if (env.nodeEnv === 'production') {
+  const problems = configurationProblems(process.env);
+  if (problems.length) throw new Error('Configuração inválida: ' + problems.join(', '));
+}
 const ids = require('./config/ids');
+const { createDiscordClientOptions } = require('./config/discordClientOptions');
 const commandDefinitions = require('./commands/definitions');
+const roamingSpring = require('./commands/roamingSpring');
 const { migrate } = require('./database/migrate');
 const { backupDatabase } = require('./database/backup');
 const registration = require('./modules/registration/registration.service');
@@ -18,20 +22,24 @@ const dailyPveRanking = require('./modules/albion/dailyPveRanking.service');
 const killFeed = require('./modules/albion/killFeed.service');
 const guildKillboard = require('./modules/albion/guildKillboard.service');
 const balanceBackup = require('./modules/csv/balanceBackup.service');
+const balanceIssueReport = require('./modules/finance/balanceIssueReport.service');
 const operations = require('./modules/operations/operations.service');
 const mandatoryRules = require('./modules/operations/mandatoryRules.service');
 const { startResourceMonitor } = require('./modules/operations/resourceMonitor');
 const campaigns = require('./modules/campaigns/campaigns.service');
 const guildReverification = require('./modules/members/guildReverification.service');
 const activityRoles = require('./modules/members/activityRoles.service');
+const guildRemovalCampaign = require('./modules/members/guildRemovalCampaign.service');
+const noGuildMemberCommand = require('./modules/members/noGuildMemberCommand.service');
 const memberOnboarding = require('./modules/tutorials/memberOnboarding.service');
 const springHideout = require('./modules/community/springHideout.service');
 const giveaways = require('./modules/giveaways/giveaways.service');
 const constantPlayersRaffle = require('./modules/giveaways/constantPlayersRaffle.service');
-const seasonAnnouncement = require('./modules/albion/seasonAnnouncement.service');
 const missions = require('./modules/missions/missions.service');
 const wtb = require('./modules/marketplace/wtb.service');
 const contentPreview = require('./modules/events/contentPreview.service');
+const retiredContent = require('./modules/setup/retiredContent.service');
+const { syncGuestChannelPermissions } = require('./modules/setup/guestChannelPermissions');
 const { startWebServer } = require('./web/server');
 const { handleInteraction } = require('./interactions/router');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
@@ -46,9 +54,9 @@ async function cleanupEventTempRoles(client) {
   await cleanupExpiredEventTempRoles(guild);
 }
 
+console.log(JSON.stringify({ event: 'runtime.start', build: publicBuildInfo() }));
 migrate();
 backupDatabase('startup');
-startResourceMonitor();
 
 const recovered = voice.markRunningEventsForReview();
 if (recovered > 0) {
@@ -59,17 +67,8 @@ if (closedVoiceSessions > 0) {
   console.log(`${closedVoiceSessions} sessao(oes) de voz fechada(s) apos reinicio do bot.`);
 }
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildVoiceStates,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.DirectMessages,
-    GatewayIntentBits.MessageContent
-  ],
-  partials: [Partials.Channel]
-});
+const client = new Client(createDiscordClientOptions());
+startResourceMonitor({ client });
 
 client.on('shardReady', (shardId) => {
   console.log(`[DISCORD] Gateway conectado; shard ${shardId} pronto.`);
@@ -110,6 +109,12 @@ client.once('clientReady', () => {
       });
     }
     if (guild.id === ids.guildId) {
+      syncGuestChannelPermissions(guild, { apply: true })
+        .then((results) => {
+          const changed = results.filter((item) => item.changed).length;
+          console.log(`[CONVIDADO] Permissoes sincronizadas: ${changed}/${results.length} canal(is) atualizado(s).`);
+        })
+        .catch((error) => console.error(`[CONVIDADO] Falha ao sincronizar permissoes no servidor ${guild.id}:`, error));
       temporaryVoice.initializeGuild(guild)
         .then(({ trigger, deleted }) => {
           console.log(`[VOZ TEMPORARIA] Gatilho pronto: ${trigger.name} (${trigger.id}); ${deleted} sala(s) vazia(s) removida(s).`);
@@ -148,14 +153,22 @@ client.once('clientReady', () => {
     })
     .catch((error) => console.error('Falha ao reconciliar mensagens de eventos:', error));
   void runTasks([
+    backgroundTask(() => retiredContent.removeRetiredOneTimeContent(client), 'Falha ao remover campanha e anúncio de temporada antigos:'),
+    backgroundTask(() => balanceIssueReport.upsertQuestionPanel(client), 'Falha ao publicar pergunta sobre erros de saldo:'),
     backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
     backgroundTask(() => campaigns.refreshActiveCampaignProgress(client), 'Falha ao atualizar progresso da campanha:'),
     backgroundTask(() => campaigns.processExpiredEventPayouts(client), 'Falha ao processar escolhas vencidas da campanha:'),
     backgroundTask(() => guildVerification.processIdentificationNoticeQueue(client), 'Falha ao processar avisos de regularizacao:'),
+    backgroundTask(() => guildRemovalCampaign.processDueCampaigns(client), 'Falha ao processar campanhas de remocao da guild:'),
     backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
     backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
     backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:'),
     backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:'),
+    backgroundTask(() => wtb.reconcileOrderMessages(client), 'Falha ao sincronizar anuncios do marketplace:'),
+    backgroundTask(async () => {
+      await missions.repairMissingMissionImages(client);
+      await missions.reconcileMissionMessages(client);
+    }, 'Falha ao recuperar mensagens de missoes:'),
     backgroundTask(() => contentPreview.disableOpenPreviews(client), 'Falha ao remover previa de conteudos desativada:'),
     backgroundTask(() => cleanupEventTempRoles(client), 'Falha ao limpar cargos temporarios de eventos:'),
     backgroundTask(() => mandatoryRules.enforceIfVoiceQuiet(client), 'Falha ao aplicar confirmação das novas regras:'),
@@ -175,10 +188,11 @@ client.once('clientReady', () => {
     { intervalMs: 30000, tasks: [backgroundTask(() => giveaways.processDueGiveaways(client), 'Falha ao processar sorteios:')] },
     { intervalMs: 10000, tasks: [backgroundTask(() => constantPlayersRaffle.process(client), 'Falha ao processar o sorteio de jogadores constantes:')] },
     { intervalMs: 60000, tasks: [backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:')] },
-    { intervalMs: 60000, tasks: [backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:')] },
+    { intervalMs: 30000, tasks: [backgroundTask(() => killFeed.pollKillFeed(client), 'Falha ao consultar killfeed:')] },
     { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => campaigns.processExpiredEventPayouts(client), 'Falha ao processar escolhas vencidas da campanha:')] },
     { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => campaigns.refreshActiveCampaignProgress(client), 'Falha ao atualizar progresso da campanha:')] },
     { intervalMs: 10 * 60 * 1000, tasks: [backgroundTask(() => guildVerification.processIdentificationNoticeQueue(client), 'Falha ao processar avisos de regularizacao:')] },
+    { intervalMs: 60 * 1000, tasks: [backgroundTask(() => guildRemovalCampaign.processDueCampaigns(client), 'Falha ao processar campanhas de remocao da guild:')] },
     { intervalMs: 60 * 60 * 1000, tasks: [backgroundTask(() => events.cleanupExpiredReviewChannels(client), 'Falha ao limpar canais de revisao:')] },
     {
       intervalMs: 60 * 60 * 1000,
@@ -194,7 +208,10 @@ client.once('clientReady', () => {
       intervalMs: 60 * 60 * 1000,
       tasks: [
         backgroundTask(() => guildReverification.postReminderIfNeeded(client), 'Falha ao processar verificacao da guilda:'),
-        backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:')
+        backgroundTask(() => activityRoles.reconcileActivityRoles(client), 'Falha ao sincronizar cargos NOVO e CORE:'),
+        backgroundTask(() => operations.postWeeklyAlbionReminderIfNeeded(client), 'Falha ao postar lembrete semanal Albion:'),
+        backgroundTask(() => operations.postMonthlyInactivityPreviewIfNeeded(client), 'Falha ao postar previa mensal de inatividade:'),
+        backgroundTask(() => voice.postWeeklyCoreAwardsIfNeeded(client), 'Falha ao publicar jogadores constantes:')
       ]
     }
   ]);
@@ -238,6 +255,8 @@ client.on('voiceStateUpdate', (_oldState, newState) => {
 client.on('interactionCreate', handleInteraction);
 client.on('channelDelete', temporaryVoice.handleChannelDelete);
 client.on('messageCreate', (message) => {
+  roamingSpring.handleMessage(message).catch((error) => console.error('Falha ao executar !roamingspring:', error));
+  noGuildMemberCommand.handleMessage(message).catch((error) => console.error('Falha ao executar !noguildmember:', error));
   guildVerification.handleDirectNickReply(message).catch((error) => console.error('Falha ao tratar resposta de nick por DM:', error));
   missions.handleMissionMessage(message).catch((error) => console.error('Falha ao transformar mensagem em missao:', error));
   wtb.handleOrderMessage(message).catch((error) => console.error('Falha ao transformar mensagem em anuncio do marketplace:', error));
@@ -250,6 +269,11 @@ process.on('unhandledRejection', (error) => {
 
 process.on('uncaughtException', (error) => {
   console.error('Uncaught exception:', error);
+  if (error?.code === 'ENFILE' || error?.cause?.code === 'ENFILE'
+    || error?.code === 'EMFILE' || error?.cause?.code === 'EMFILE') {
+    console.error('[PROCESSO] Limite temporario de descritores de arquivo atingido; mantendo o servidor em execucao.');
+    return;
+  }
   process.exit(1);
 });
 

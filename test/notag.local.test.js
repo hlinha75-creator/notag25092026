@@ -289,6 +289,77 @@ test('ranking de fama ignora personagem que esta em outra guilda', async () => {
   assert.deepEqual(ranking, []);
 });
 
+test('ranking Albion respeita Retry-After e libera resposta 429 antes de repetir', async () => {
+  const waits = [];
+  let attempts = 0;
+  let released = 0;
+  const fetchImpl = async (url) => {
+    attempts += 1;
+    if (attempts === 1) {
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: (name) => name === 'retry-after' ? '2' : null },
+        body: { cancel: async () => { released += 1; } }
+      };
+    }
+    if (new URL(url).pathname.endsWith('/search')) {
+      return { ok: true, json: async () => ({ players: [{ Id: '1', Name: 'Ana' }] }) };
+    }
+    return { ok: true, json: async () => ({ Name: 'Ana', GuildName: 'NoTag', LifetimeStatistics: { PvE: { Total: 100 } } }) };
+  };
+
+  const rows = await dailyPveRanking.fetchFameRanking(['Ana'], {
+    fetchImpl,
+    apiBase: 'https://example.test/api',
+    waitImpl: async (ms) => waits.push(ms)
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(released, 1);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > 0 && waits[0] <= 2000);
+});
+
+test('ranking Albion usa espera exponencial quando servidor omite Retry-After', async () => {
+  const waits = [];
+  let attempts = 0;
+  const fetchImpl = async (url) => {
+    attempts += 1;
+    if (attempts === 1) return { ok: false, status: 500, headers: { get: () => null } };
+    if (new URL(url).pathname.endsWith('/search')) {
+      return { ok: true, json: async () => ({ players: [{ Id: '1', Name: 'Ana' }] }) };
+    }
+    return { ok: true, json: async () => ({ Name: 'Ana', GuildName: 'NoTag', LifetimeStatistics: { PvE: { Total: 100 } } }) };
+  };
+  const rows = await dailyPveRanking.fetchFameRanking(['Ana'], {
+    fetchImpl,
+    apiBase: 'https://example.test/api',
+    waitImpl: async (ms) => waits.push(ms)
+  });
+  assert.equal(rows.length, 1);
+  assert.deepEqual(waits, [1000]);
+});
+
+test('ranking Albion ignora falha isolada sem perder jogadores validos', async () => {
+  const warnings = [];
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    const name = parsed.searchParams.get('q');
+    if (parsed.pathname.endsWith('/search') && name === 'Falhou') return { ok: false, status: 404 };
+    if (parsed.pathname.endsWith('/search')) {
+      return { ok: true, json: async () => ({ players: [{ Id: 'ok', Name: name }] }) };
+    }
+    return { ok: true, json: async () => ({ Name: 'Valido', GuildName: 'NoTag', LifetimeStatistics: { PvE: { Total: 10 } } }) };
+  };
+  const rows = await dailyPveRanking.fetchFameRanking(['Falhou', 'Valido'], {
+    fetchImpl,
+    apiBase: 'https://example.test/api',
+    warnLogger: (message) => warnings.push(message)
+  });
+  assert.deepEqual(rows.map((row) => row.name), ['Valido']);
+  assert.equal(warnings.length, 1);
+});
+
 test('ranking semanal calcula crescimento entre primeiro e ultimo snapshot', () => {
   const insert = getDatabase().prepare(`INSERT INTO albion_fame_daily_snapshots
     (snapshot_date, albion_key, albion_name, pve_fame, pvp_fame, crafting_fame, gathering_fame, total_fame)
@@ -380,6 +451,7 @@ test('evento comum reserva a ultima vaga DPS para o Looter', async () => {
   });
 
   const description = harness.sentMessages[0].payload.embeds[0].data.description;
+  assert.match(description, /EVENTO COM LOOTER \(Hoje as 18:30 UTC \u2022 <t:\d+:R>\)/);
   assert.match(description, /DPS 1/);
   assert.match(description, /DPS 2/);
   assert.match(description, /Looter/);
@@ -387,6 +459,83 @@ test('evento comum reserva a ultima vaga DPS para o Looter', async () => {
   assert.match(description, /Javali Espectral/);
   assert.match(description, /sacos do chao/);
   assert.equal(event.dps_slots, 3);
+});
+
+test('!roamingspring publica no canal do comando e controla as 20 vagas', async () => {
+  const ids = require('../src/config/ids');
+  const { handleMessage } = require('../src/commands/roamingSpring');
+  const { handleButton } = require('../src/interactions/buttons');
+  const { handleSelect } = require('../src/interactions/selects');
+  const { parseAlbionEventTime } = require('../src/modules/events/eventReminders.service');
+  const harness = createDiscordHarness();
+  const creator = harness.addMember('spring-creator');
+  const replies = [];
+  const createdTimestamp = Date.parse('2026-11-26T23:55:37Z');
+  const message = {
+    content: '!roamingspring',
+    author: creator.user,
+    member: creator,
+    guild: Object.assign(harness.guild, { id: ids.guildId }),
+    channelId: 'test-events',
+    client: harness.client,
+    createdTimestamp,
+    reply: async (payload) => replies.push(payload)
+  };
+
+  assert.equal(await handleMessage({ ...message, content: '!roamingspring extra' }), false);
+  assert.equal(await handleMessage(message), true);
+  assert.match(replies.pop().content, /não tem permissão/);
+  assert.equal(harness.sentMessages.length, 0);
+  creator.roles.cache.set(ids.roles.caller, { id: ids.roles.caller });
+
+  assert.equal(await handleMessage(message), true);
+  assert.equal(harness.sentMessages.length, 1);
+  assert.equal(harness.sentMessages[0].channelId, 'test-events');
+  const publication = [...harness.messages.values()][0];
+  const event = eventsRepo.getInteractiveEventByPublication('test-events', publication.id);
+  assert.equal(event.title, 'Roaming 5.2 Spring');
+  assert.equal(event.status, 'created');
+  assert.equal(event.content_type, 'roaming');
+  assert.equal(parseAlbionEventTime(event.scheduled_time).getTime() - createdTimestamp, 900_000);
+  assert.equal(customEventWizard.normalizeCtaDateTime(event.scheduled_time), event.scheduled_time);
+  assert.deepEqual([event.tank_slots, event.healer_slots, event.support_slots, event.dps_slots], [2, 2, 2, 14]);
+  const description = () => publication.payload.embeds[0].data.description;
+  assert.match(description(), /<t:\d+:f>.*<t:\d+:R>/);
+  assert.match(description(), /Vagas livres:\*\* Martelo, Maça, Sagrado, Nature, Amaldiçoado, Arcano, 14 DPS/);
+  assert.doesNotMatch(description(), /Looter/);
+
+  const hunter = harness.interaction('spring-martelo');
+  await handleButton({
+    ...hunter,
+    customId: `event:join_role:${event.id}:tank`,
+    reply: async (payload) => replies.push(payload)
+  });
+  const options = replies.pop().components[0].components[0].options;
+  assert.deepEqual(options.map((option) => option.data.label), ['Martelo', 'Maça']);
+  await handleSelect({
+    ...hunter,
+    customId: `event_custom_slot:join:${event.id}:1`,
+    values: [options[0].data.value],
+    update: async (payload) => replies.push(payload)
+  });
+  assert.match(replies.pop().content, /Martelo/);
+  assert.match(description(), /Martelo > <@spring-martelo>/);
+  assert.match(description(), /Vagas livres:\*\* Maça/);
+  assert.deepEqual(events.customEventSlotOptions(event.id, 'tank', 'another').map((option) => option.label), ['Maça']);
+
+  for (let index = 1; index <= 15; index += 1) {
+    await handleButton({
+      ...harness.interaction(`spring-dps-${index}`),
+      customId: `event:join_role:${event.id}:dps`,
+      reply: async (payload) => replies.push(payload)
+    });
+  }
+  assert.match(replies.pop().content, /Nao ha vaga livre para DPS/);
+  const dps = eventsRepo.listParticipants(event.id).filter((participant) => participant.role === 'dps');
+  assert.deepEqual(dps.map((participant) => participant.custom_slot_index).sort((a, b) => a - b),
+    Array.from({ length: 14 }, (_, index) => index + 1));
+  assert.match(description(), /DPS 14.*<@spring-dps-14>/);
+  assert.doesNotMatch(description(), /Vagas livres:.*DPS/);
 });
 
 test('evento personalizado cria telas dinamicas e salva detalhes por vaga', async () => {
@@ -424,7 +573,7 @@ test('evento personalizado cria telas dinamicas e salva detalhes por vaga', asyn
   const event = await events.createCustomEventFromDraft(harness.interaction('creator-custom'), draft);
   const message = [...harness.messages.values()][0];
   const description = message.payload.embeds[0].data.description;
-  assert.match(description, /20\/07\/2099 18:30 UTC/);
+  assert.match(description, /20\/07\/2099 as 18:30 UTC \u2022 <t:\d+:R>/);
   assert.match(description, /Full loot split/);
   assert.match(description, /Giga Pot T7/);
   assert.match(description, /Montaria:\*\* 120%\+/);
@@ -513,13 +662,23 @@ test('fluxo local cobre evento, voz, loot split, aprovacao, ledger, saque e depo
 
   const review = events.saveLootReview({
     eventId: event.id,
-    lootTotal: 9000,
-    repair: 0,
-    silverBags: 0,
-    taxPercent: 0,
+    lootTotal: 10000,
+    repair: 1000,
+    silverBags: 1000,
+    taxPercent: 10,
     evidenceNotes: 'teste local'
   });
   assert.deepEqual(review, { netLoot: 9000 });
+
+  const financialCalculation = events.reviewEmbed(event.id).data.fields
+    .find((field) => field.name === 'Calculo financeiro');
+  assert.equal(financialCalculation.value, [
+    'Loot: **10k**',
+    '+ Silver: **1k**',
+    '- Reparo: **1k**',
+    '- Taxa (10%): **1k**',
+    '= Lucro liquido: **9k**'
+  ].join('\n'));
 
   const afterReview = eventsRepo.listParticipants(event.id);
   assert.equal(afterReview.find((item) => item.discord_id === participantA).calculated_seconds, 2700);
@@ -549,6 +708,25 @@ test('fluxo local cobre evento, voz, loot split, aprovacao, ledger, saque e depo
   assertLedgerRows([
     { type: 'withdraw_paid', user_id: participantA, amount: -1000, before_balance: 5400, after_balance: 4400 }
   ]);
+
+  const pendingWithdraw = finance.requestWithdraw({ userId: participantA, amount: 1000, note: 'teste de protecao' });
+  assert.throws(
+    () => finance.requestWithdraw({ userId: participantA, amount: 500, note: 'duplicado' }),
+    /ja possui o saque/
+  );
+  financeRepo.setBalance({ userId: participantA, amount: 500 });
+  assert.throws(
+    () => finance.payWithdraw({ requestId: pendingWithdraw.lastInsertRowid, actorId: staff }),
+    /saldo disponivel/
+  );
+  assert.equal(financeRepo.getWithdrawRequest(pendingWithdraw.lastInsertRowid).status, 'requested');
+  finance.refuseWithdraw({ requestId: pendingWithdraw.lastInsertRowid, actorId: staff });
+  financeRepo.setBalance({ userId: participantA, amount: 4400 });
+
+  assert.throws(
+    () => finance.requestWithdraw({ userId: participantA, amount: 4401, note: 'acima do saldo' }),
+    /Saldo insuficiente/
+  );
 
   const draft = deposit.createDraft({
     actorId: staff,
@@ -597,7 +775,9 @@ test('world boss cria 16 vagas e permite acumular DPS com Scout Mobile', async (
 
   assert.equal(harness.sentMessages[0].channelId, '1526954695938019490');
   assert.equal(events.worldBossSlotOptions(event.id, playerA).length, 16);
-  assert.match([...harness.messages.values()][0].payload.embeds[0].data.description, /TOTAL: 0\/16/);
+  const description = [...harness.messages.values()][0].payload.embeds[0].data.description;
+  assert.match(description, /Horario:\*\* 20\/07\/2026 00:00 as 02:00 UTC \(<t:\d+:R>\)/);
+  assert.match(description, /TOTAL: 0\/16/);
 
   await events.joinWorldBossSlot(harness.interaction(playerA), event.id, 'main_tank');
   assertParticipant(event.id, playerA, { role: 'tank', isSpectator: 0 });

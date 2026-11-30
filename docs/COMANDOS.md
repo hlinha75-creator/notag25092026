@@ -209,6 +209,28 @@ Anexos:
 - `voz`: CSV diario de voz gerado pelo bot.
 - `data`: data do relatorio em `AAAA-MM-DD`.
 
+### `/ausentes_guild`
+
+Compara quem possui o cargo Membro no Discord com a lista oficial da guild mais recente.
+
+Permissao interna: `approveRegistration` ou `importCsv`.
+
+O comando gera uma previa e um relatorio HTML. Pessoas sem nick Albion cadastrado e pessoas protegidas por cargo ou hierarquia nao entram na remocao automatica.
+
+O botao **Publicar aviso de 24 horas** inicia uma campanha no canal de regularizacao. Os membros sao mencionados e podem usar **Estou na lista, mas estou na guild. Por que?** para enviar o nick correto e uma explicacao. Uma contestacao retira a pessoa da remocao automatica daquela campanha e avisa a staff.
+
+No vencimento, o bot consulta novamente a lista oficial mais recente. Somente quem continuar ausente, estiver sem contestacao e ainda puder ser removido pelo bot recebe kick do servidor. O processo e o resultado ficam na auditoria.
+
+Enquanto houver campanha ativa, o mesmo comando mostra o prazo e permite que a staff a cancele.
+
+### `!noguildmember`
+
+Pede a lista atual da guild em CSV, TSV ou TXT com a coluna `Character Name` (tambem aceita a tabela colada na mensagem). Depois compara os nomes com apelido, nome global e usuario do Discord, alem dos vinculos Albion ja cadastrados no bot.
+
+Ao terminar, publica e menciona no canal de inatividade (`1518215036030685214`) todas as pessoas do servidor que nao foram encontradas na lista. Contas de bot sao ignoradas. O envio da lista deve ser feito em ate cinco minutos apos o comando.
+
+Quem executou o comando pode confirmar a expulsão ou cancelar em até cinco minutos. A expulsão exige a permissão **Expulsar membros** e respeita a hierarquia de cargos de quem confirma e do bot. O bot tenta enviar uma DM com o motivo e orienta a procurar a staff para pedir a volta. O resumo informa quantas pessoas foram expulsas e quantas não receberam a DM.
+
 ### `/renomear_canais`
 
 Mostra ou aplica padronizacao de nomes dos canais do bot.

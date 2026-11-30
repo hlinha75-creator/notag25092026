@@ -17,6 +17,7 @@ const albionVerification = require('../modules/albion/guildVerification.service'
 const deposit = require('../modules/deposit/deposit.service');
 const inactiveEvents = require('../modules/members/inactiveEvents.service');
 const inactiveGuests = require('../modules/members/inactiveGuests.service');
+const guildRemovalCampaign = require('../modules/members/guildRemovalCampaign.service');
 const operations = require('../modules/operations/operations.service');
 const announcementAcknowledgement = require('../modules/operations/announcementAcknowledgement.service');
 const mandatoryRules = require('../modules/operations/mandatoryRules.service');
@@ -301,6 +302,12 @@ async function advanceCustomEventWizard(interaction, draftId, next) {
 
 async function handleButton(interaction) {
   const [scope, action, id, extra, detail] = interaction.customId.split(':');
+  if (scope === 'balance_issue' && ['lost', 'gained'].includes(action)) {
+    return showModal(interaction, `balance_issue:report:${action}`, action === 'lost' ? 'Relatar perda de saldo' : 'Relatar ganho de saldo', [
+      textInput('details', 'O que aconteceu?', true, 'Ex: meu saldo diminuiu depois do saque...', TextInputStyle.Paragraph).setMaxLength(1000),
+      textInput('expectedBalance', 'Saldo correto (opcional)', false, 'Ex: 1500000 ou 1.5m').setMaxLength(30)
+    ]);
+  }
   if (pausedButtonScopes.has(scope) || pausedButtonIds.has(interaction.customId)) {
     return pausedFeatureReply(interaction);
   }
@@ -308,6 +315,62 @@ async function handleButton(interaction) {
   if (scope === 'giveaway') return giveaways.handleButton(interaction);
   if (scope === 'mission') return missions.handleButton(interaction);
   if (scope === 'academy') return academy.handleButton(interaction);
+  if (scope === 'guild_cleanup' && action === 'start') {
+    if (!can(interaction.member, 'approveRegistration') && !can(interaction.member, 'importCsv')) {
+      return interaction.reply({ content: 'Voce nao tem permissao para iniciar esta campanha.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await guildRemovalCampaign.startCampaign({
+      guild: interaction.guild,
+      actorId: interaction.user.id,
+      expectedSnapshotId: id
+    });
+    return interaction.editReply({
+      content: [
+        `Campanha #${result.id} publicada em <#${result.channelId}>.`,
+        `Candidatos avisados: **${result.candidates}** em **${result.messages}** mensagem(ns).`,
+        `Remocao prevista: <t:${Math.floor(result.executeAt.getTime() / 1000)}:F> (<t:${Math.floor(result.executeAt.getTime() / 1000)}:R>).`,
+        result.protected ? `Protegidos e excluidos: **${result.protected}**.` : null,
+        result.unverified ? `Sem cadastro, para revisao manual: **${result.unverified}**.` : null
+      ].filter(Boolean).join('\n'),
+      components: [],
+      embeds: [],
+      files: [],
+      allowedMentions: { parse: [] }
+    });
+  }
+  if (scope === 'guild_cleanup' && action === 'appeal') {
+    const candidate = guildRemovalCampaign.candidateForAppeal(id, interaction.user.id);
+    if (!candidate) {
+      return interaction.reply({ content: 'Voce nao esta na lista desta campanha.', flags: MessageFlags.Ephemeral });
+    }
+    if (candidate.campaign_status !== 'scheduled') {
+      return interaction.reply({ content: 'O prazo desta campanha ja terminou.', flags: MessageFlags.Ephemeral });
+    }
+    if (candidate.status === 'appealed') {
+      return interaction.reply({ content: 'Sua solicitacao de revisao ja foi registrada. Voce nao sera removido automaticamente nesta campanha.', flags: MessageFlags.Ephemeral });
+    }
+    if (candidate.status !== 'scheduled') {
+      return interaction.reply({ content: 'Sua situacao nesta campanha ja foi processada.', flags: MessageFlags.Ephemeral });
+    }
+    return showModal(interaction, `guild_cleanup:appeal:${id}`, 'Revisao da lista da guild', [
+      textInput('albionName', 'Seu nick atual no Albion', true, candidate.albion_name).setMaxLength(64),
+      textInput('reason', 'Explique por que ainda esta na guild', true, 'Ex: troquei de nick ou uso outro personagem', TextInputStyle.Paragraph).setMaxLength(1000)
+    ]);
+  }
+  if (scope === 'guild_cleanup' && action === 'cancel') {
+    if (!can(interaction.member, 'approveRegistration') && !can(interaction.member, 'importCsv')) {
+      return interaction.reply({ content: 'Voce nao tem permissao para cancelar esta campanha.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    await guildRemovalCampaign.cancelCampaign({
+      client: interaction.client,
+      campaignId: id,
+      guildId: interaction.guild.id,
+      actorId: interaction.user.id
+    });
+    return interaction.editReply({ content: `Campanha #${id} cancelada. Nenhum membro sera removido por este aviso.`, components: [] });
+  }
   if (scope === 'mandatory_rules' && action === 'ack') {
     const result = await mandatoryRules.acknowledge(interaction);
     await interaction.update({ components: result.components });
@@ -948,6 +1011,11 @@ async function handleButton(interaction) {
         embeds: [await memberList.filteredEmbed(interaction.guild, id)]
       });
     }
+
+    if (action === 'outside_guild') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      return interaction.editReply(await memberList.guildAbsencePayload(interaction.guild));
+    }
   }
 
   if (scope === 'member_panel_staff') {
@@ -1191,7 +1259,12 @@ async function handleButton(interaction) {
       }
       const customMeta = eventsRepo.getCustomEventMeta(eventId);
       if (customMeta?.dps_policy === 'role_free' && role === 'dps') {
-        await events.joinEvent(interaction, eventId, role);
+        try {
+          await events.joinEvent(interaction, eventId, role);
+        } catch (error) {
+          if (!error.message.includes('Nao ha vaga')) throw error;
+          return interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral });
+        }
         return interaction.reply({ content: 'Você entrou como DPS sem precisar informar arma.', flags: MessageFlags.Ephemeral });
       }
       if (eventsRepo.getCustomEventMeta(eventId) || eventsRepo.getVisualEventBuildMeta(eventId)) {
@@ -1245,7 +1318,7 @@ async function handleButton(interaction) {
         role = await events.autoJoinRunningEvent(interaction, eventId);
       } catch (error) {
         if (error.message.includes('Nao ha vagas livres')) {
-          return safeEditReply(interaction, { content: 'Nao ha vagas livres neste evento. Use Assistir se quiser acompanhar.' });
+          return safeEditReply(interaction, { content: error.message });
         }
         throw error;
       }

@@ -18,6 +18,7 @@ const albionVerification = require('../modules/albion/guildVerification.service'
 const ids = require('../config/ids');
 const albionFame = require('../modules/albion/fame.service');
 const memberList = require('../modules/members/memberList.service');
+const guildRemovalCampaign = require('../modules/members/guildRemovalCampaign.service');
 const inactiveEvents = require('../modules/members/inactiveEvents.service');
 const inactiveGuests = require('../modules/members/inactiveGuests.service');
 const dailyPveRanking = require('../modules/albion/dailyPveRanking.service');
@@ -26,7 +27,6 @@ const guildReverification = require('../modules/members/guildReverification.serv
 const guildReverificationRepo = require('../modules/members/guildReverification.repository');
 const giveaways = require('../modules/giveaways/giveaways.service');
 const seasonPoints = require('../modules/albion/seasonPoints.service');
-const seasonAnnouncement = require('../modules/albion/seasonAnnouncement.service');
 const { getDatabase } = require('../database/connection');
 const sponsoredCtaBuilds = require('../modules/events/sponsoredCtaBuilds.service');
 const events = require('../modules/events/events.service');
@@ -181,22 +181,40 @@ async function handleCommand(interaction) {
     return interaction.editReply({ embeds: [await memberList.filteredEmbed(interaction.guild, filter)] });
   }
 
+  if (interaction.commandName === 'ausentes_guild') {
+    if (!can(interaction.member, 'approveRegistration') && !can(interaction.member, 'importCsv')) {
+      return interaction.reply({ content: 'Voce nao tem permissao para comparar os membros com a guild.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const activeCampaign = guildRemovalCampaign.activeCampaign(interaction.guild.id);
+    if (activeCampaign) {
+      const deadline = Math.floor(Date.parse(`${activeCampaign.execute_at.replace(' ', 'T')}Z`) / 1000);
+      return interaction.editReply({
+        content: [
+          `Ja existe uma campanha ativa: **#${activeCampaign.id}**.`,
+          `Remocao prevista: <t:${deadline}:F> (<t:${deadline}:R>).`,
+          activeCampaign.status === 'running'
+            ? 'A verificacao final esta sendo executada agora.'
+            : 'Cancele a campanha antes de publicar uma nova.'
+        ].join('\n'),
+        components: activeCampaign.status === 'running'
+          ? []
+          : [new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`guild_cleanup:cancel:${activeCampaign.id}`)
+              .setLabel('Cancelar campanha')
+              .setStyle(ButtonStyle.Danger)
+          )],
+        allowedMentions: { parse: [] }
+      });
+    }
+    return interaction.editReply(await memberList.guildAbsencePayload(interaction.guild));
+  }
+
   if (interaction.commandName === 'temporada') {
     const action = interaction.options.getSubcommand();
     const ranking = seasonPoints.calculateSeasonRanking();
     const format = (value) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-
-    if (action === 'publicar') {
-      if (!can(interaction.member, 'publishSeason')) {
-        return interaction.reply({ content: 'Somente a Staff ou ADM pode publicar o anúncio da temporada.', flags: MessageFlags.Ephemeral });
-      }
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const results = await seasonAnnouncement.publishSeasonAnnouncement(interaction.client);
-      const lines = results.map((result) => result.ok
-        ? `✅ <#${result.channelId}> — ${result.updated ? 'mensagem atualizada' : 'mensagem publicada'}`
-        : `❌ <#${result.channelId}> — ${result.error}`);
-      return interaction.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
-    }
 
     if (action === 'ranking') {
       const limit = interaction.options.getInteger('limite') || 10;

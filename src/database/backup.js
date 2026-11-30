@@ -42,11 +42,24 @@ function pruneBackups(backupDir, options = {}) {
   const recentDays = Math.max(1, Number(options.recentDays || 7));
   const maxCount = Math.max(1, Number(options.maxCount || 30));
   const now = options.now instanceof Date ? options.now : new Date();
-  const cutoff = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - ((recentDays - 1) * DAY_MS);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const cutoff = today - ((recentDays - 1) * DAY_MS);
   const files = listManagedBackups(backupDir);
-  const recent = files.filter((file) => file.backupAt.getTime() >= cutoff && file.backupAt.getTime() <= now.getTime());
+  const eligible = files.filter(file => file.backupAt <= now);
+  const recent = options.keepDailyDays ? eligible : eligible.filter(file => file.backupAt.getTime() >= cutoff);
   const keep = new Set(recent.slice(0, maxCount).map((file) => file.path));
   if (files[0]) keep.add(files[0].path);
+
+  if (options.keepDailyDays) {
+    const dailyCutoff = today - ((options.keepDailyDays - 1) * DAY_MS);
+    const days = new Set();
+    for (const file of eligible) {
+      if (file.backupAt.getTime() < dailyCutoff) break;
+      const day = file.backupAt.toISOString().slice(0, 10);
+      if (!days.has(day)) keep.add(file.path);
+      days.add(day);
+    }
+  }
 
   const removed = [];
   const archived = [];
@@ -90,7 +103,7 @@ function backupDatabase(reason = 'manual') {
     const archiveDir = env.nodeEnv === 'development'
       ? (process.env.BACKUP_ARCHIVE_DIR || path.join(os.homedir(), 'Desktop', 'NOTAG-backups-antigos'))
       : null;
-    pruneBackups(backupDir, { archiveDir });
+    pruneBackups(backupDir, { archiveDir, keepDailyDays: env.nodeEnv === 'production' ? 30 : 0 });
   } catch (error) {
     console.warn(`[BACKUP] Cópia criada, mas a retenção falhou: ${error.message}`);
   }

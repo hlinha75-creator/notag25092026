@@ -219,15 +219,48 @@ async function handleMissionMessage(message) {
   return true;
 }
 
+function isUnknownMessageError(error) {
+  return Number(error?.code) === 10008 || Number(error?.status) === 404;
+}
+
 async function fetchMissionMessage(client, mission) {
   const channel = await client.channels.fetch(mission.channel_id);
   if (!channel?.isTextBased() || !mission.message_id) return null;
-  return channel.messages.fetch(mission.message_id);
+  try {
+    return await channel.messages.fetch(mission.message_id);
+  } catch (error) {
+    if (isUnknownMessageError(error)) return null;
+    throw error;
+  }
 }
 
-async function syncMissionMessage(client, mission) {
+async function republishMissingMissionMessage(client, mission) {
+  const channel = await client.channels.fetch(mission.channel_id);
+  if (!channel?.isTextBased()) throw new Error(`Canal da missao indisponivel: ${mission.channel_id}`);
+  const publicationMission = mission.image_attachment_name
+    ? { ...mission, image_attachment_name: null }
+    : mission;
+  const publication = await channel.send(missionPayload(publicationMission));
+  let replaced;
+  try {
+    replaced = repo.replacePublishedMessage(mission.id, mission.message_id, publication.id);
+  } catch (error) {
+    await publication.delete().catch(() => {});
+    throw error;
+  }
+  if (!replaced.changed) {
+    await publication.delete().catch(() => {});
+    return null;
+  }
+  return publication;
+}
+
+async function syncMissionMessage(client, mission, options = {}) {
   const message = await fetchMissionMessage(client, mission);
-  if (!message) return null;
+  if (!message) {
+    if (!options.republishIfMissing) return null;
+    return republishMissingMissionMessage(client, mission);
+  }
   await message.edit(missionPayload(mission));
   return message;
 }
@@ -495,7 +528,7 @@ async function reconcileMissionMessages(client) {
   let updated = 0;
   for (const mission of missions) {
     try {
-      if (await syncMissionMessage(client, mission)) updated += 1;
+      if (await syncMissionMessage(client, mission, { republishIfMissing: true })) updated += 1;
     } catch (error) {
       console.error(`[MISSOES] Falha ao sincronizar a missao #${mission.id}:`, error);
     }

@@ -36,6 +36,15 @@ function attachPublishedMessage(id, messageId) {
   return getMission(id);
 }
 
+function replacePublishedMessage(id, previousMessageId, messageId) {
+  const result = getDatabase().prepare(`
+    UPDATE guild_service_missions
+    SET message_id = ?, image_attachment_name = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND message_id = ?
+  `).run(messageId, id, previousMessageId);
+  return { changed: result.changes > 0, mission: getMission(id) };
+}
+
 function removeUnpublishedMission(id) {
   return getDatabase().prepare(`
     DELETE FROM guild_service_missions
@@ -181,6 +190,7 @@ module.exports = {
   listOpenMissions,
   markReminderSent,
   postponeReminder,
+  replacePublishedMessage,
   reserveReminder,
   releaseMission,
   removeUnpublishedMission,

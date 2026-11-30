@@ -52,6 +52,33 @@ test('state OAuth é verificável e expira', () => {
   assert.equal(validateOAuthState(state, secret, now + (11 * 60 * 1000)), false);
 });
 
+test('OAuth e painel aceitam o mesmo papel de tesouraria e rejeitam membro comum', async t => {
+  const ids = require('../src/config/ids');
+  let role = ids.roles.treasurer;
+  const member = { id: 'oauth-fixture', roles: { cache: new Map() } };
+  const guild = { ownerId: 'owner-fixture', members: { fetch: async () => {
+    member.roles.cache = new Map([[role, {}]]);
+    return member;
+  } } };
+  const client = { guilds: { fetch: async () => guild } };
+  const fetchImpl = async url => ({
+    ok: true,
+    json: async () => url.endsWith('/token') ? { access_token: 'fixture' } : { id: member.id, username: 'fixture' }
+  });
+  const server = require('node:http').createServer(createRequestHandler(client, { fetchImpl }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const state = createOAuthState(env.dashboardSessionSecret);
+  const url = `http://127.0.0.1:${server.address().port}/auth/discord/callback?code=fixture&state=${encodeURIComponent(state)}`;
+  const options = { redirect: 'manual', headers: { Cookie: `notag_oauth_state=${state}` } };
+  const accepted = await fetch(url, options);
+  assert.equal(accepted.headers.get('location'), '/dashboard');
+  assert.ok(accepted.headers.getSetCookie().some(value => value.startsWith(SESSION_COOKIE + '=')));
+  role = ids.roles.member;
+  const denied = await fetch(url, options);
+  assert.equal(denied.headers.get('location'), '/?auth=forbidden');
+});
+
 test('sessão pública de entrada é separada da sessão da staff', () => {
   const secret = 'segredo-publico-de-teste';
   const now = Date.parse('2026-07-28T12:00:00Z');
@@ -80,8 +107,11 @@ test('dashboard reconcilia membros, saldos, campanha e rankings', () => {
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u1', 1000)").run();
   db.prepare("INSERT INTO balances (discord_id, balance) VALUES ('u2', 2500)").run();
   db.prepare("INSERT INTO balance_transactions (type, user_id, amount, before_balance, after_balance, reason, created_by) VALUES ('quick_deposit', 'u1', 1000, 0, 1000, 'Teste', 'staff')").run();
-  const campaign = db.prepare("SELECT id FROM campaigns WHERE status = 'open' LIMIT 1").get();
-  db.prepare("INSERT INTO campaign_contributions (campaign_id, user_id, amount, source_type, status, created_by) VALUES (?, 'u1', 500, 'manual', 'approved', 'staff')").run(campaign.id);
+  const campaign = db.prepare(`
+    INSERT INTO campaigns (code, title, goal_amount, status, role_name, created_by)
+    VALUES ('dashboard-test', 'Campanha de teste', 10000, 'open', 'teste', 'staff')
+  `).run();
+  db.prepare("INSERT INTO campaign_contributions (campaign_id, user_id, amount, source_type, status, created_by) VALUES (?, 'u1', 500, 'manual', 'approved', 'staff')").run(campaign.lastInsertRowid);
   db.prepare("INSERT INTO events (event_code, creator_id, title, status, ended_at) VALUES ('EVT-WEB-1', 'staff', 'World Boss', 'approved', CURRENT_TIMESTAMP)").run();
   const eventId = db.prepare("SELECT id FROM events WHERE event_code = 'EVT-WEB-1'").get().id;
   db.prepare("INSERT INTO event_participants (event_id, discord_id, role, calculated_seconds) VALUES (?, 'u1', 'dps', 3600)").run(eventId);

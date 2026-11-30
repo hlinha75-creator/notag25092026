@@ -66,7 +66,7 @@ function normalizeCtaDateTime(value, now = new Date()) {
     const year = now.getUTCFullYear();
     return `${day}/${month}/${year} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} UTC`;
   }
-  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\s+(\d{1,2}):(\d{2})(?:\s+UTC)?$/i);
+  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s+UTC)?$/i);
   if (!match) {
     throw new Error('Informe o horario UTC. Ex: 21:00, 25/08 22:00 ou 25/08/2026 22:00.');
   }
@@ -75,12 +75,14 @@ function normalizeCtaDateTime(value, now = new Date()) {
   const year = Number(match[3] || now.getUTCFullYear());
   const hour = Number(match[4]);
   const minute = Number(match[5]);
+  const second = Number(match[6] || 0);
   const instant = new Date(Date.UTC(year, month - 1, day, hour, minute));
   if (
     year < 2000
     || year > 9999
     || hour > 23
     || minute > 59
+    || second > 59
     || instant.getUTCFullYear() !== year
     || instant.getUTCMonth() !== month - 1
     || instant.getUTCDate() !== day
@@ -88,7 +90,8 @@ function normalizeCtaDateTime(value, now = new Date()) {
     throw new Error('Data ou hora invalida. Use o horario UTC.');
   }
   const date = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}${match[3] ? `/${year}` : ''}`;
-  return `${date} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} UTC`;
+  const seconds = match[6] ? `:${match[6]}` : '';
+  return `${date} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}${seconds} UTC`;
 }
 
 function parseComposition(value) {

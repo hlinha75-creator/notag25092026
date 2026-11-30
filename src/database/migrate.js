@@ -2594,6 +2594,93 @@ const migrations = [
           ON temporary_voice_channels (guild_id);
       `);
     }
+  },
+  {
+    version: 90,
+    name: 'guild_removal_campaigns',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS guild_removal_campaigns (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          guild_id TEXT NOT NULL,
+          snapshot_id INTEGER NOT NULL,
+          channel_id TEXT,
+          message_ids_json TEXT NOT NULL DEFAULT '[]',
+          created_by TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'publishing',
+          execute_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          completed_at TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          result_json TEXT,
+          last_error TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS guild_removal_candidates (
+          campaign_id INTEGER NOT NULL,
+          discord_id TEXT NOT NULL,
+          discord_name TEXT,
+          albion_name TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'scheduled',
+          appeal_albion_name TEXT,
+          appeal_reason TEXT,
+          appealed_at TEXT,
+          result_detail TEXT,
+          processed_at TEXT,
+          PRIMARY KEY (campaign_id, discord_id),
+          FOREIGN KEY (campaign_id) REFERENCES guild_removal_campaigns(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_guild_removal_campaigns_due
+          ON guild_removal_campaigns (status, execute_at);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_guild_removal_campaigns_one_active
+          ON guild_removal_campaigns (guild_id)
+          WHERE status IN ('publishing', 'scheduled', 'running');
+
+        CREATE INDEX IF NOT EXISTS idx_guild_removal_candidates_status
+          ON guild_removal_candidates (campaign_id, status);
+      `);
+    }
+  },
+  {
+    version: 91,
+    name: 'balance_issue_reports',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS balance_issue_reports (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id TEXT NOT NULL,
+          issue_type TEXT NOT NULL CHECK (issue_type IN ('lost', 'gained')),
+          reported_balance INTEGER NOT NULL,
+          expected_balance INTEGER,
+          details TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewing', 'resolved', 'dismissed')),
+          reviewed_by TEXT,
+          resolution_note TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          reviewed_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_balance_issue_reports_status
+          ON balance_issue_reports (status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_balance_issue_reports_user
+          ON balance_issue_reports (user_id, created_at DESC);
+      `);
+    }
+  },
+  {
+    version: 92,
+    name: 'retire_900m_campaign_and_season_33_announcement',
+    up(db) {
+      db.prepare(`
+        UPDATE campaigns
+        SET status = 'closed',
+            closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE code = '900m'
+      `).run();
+    }
   }
 ];
 

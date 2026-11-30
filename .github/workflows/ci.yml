@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
   pull_request:
     branches: [main]
 
@@ -21,11 +21,11 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: npm
 
       - name: Instalar dependencias
-        run: npm ci
+        run: npm ci --engine-strict
 
       - name: Executar testes
         run: npm test
@@ -35,3 +35,53 @@ jobs:
 
       - name: Verificar arquivos rastreados
         run: npm run test:repository
+
+      - name: Medir cobertura
+        run: npm run test:coverage
+
+      - name: Verificar dependências
+        run: npm audit --omit=dev --audit-level=high
+
+  artifact:
+    name: Verificar pacote Discloud
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Empacotar o commit aprovado
+        run: |
+          for variant in release homologation; do
+            root="$RUNNER_TEMP/notag-$variant"
+            node scripts/packageDiscloud.js "$root" "$variant"
+            (cd "$root" && zip -qr "${root}.zip" .)
+            (cd "$RUNNER_TEMP" && sha256sum "notag-$variant.zip" > "notag-$variant.zip.sha256")
+            unzip -q "${root}.zip" -d "${root}-smoke"
+            expected=$(sha256sum "$root/app/BUILD_INFO.json" | cut -d ' ' -f 1)
+            node scripts/verifyArtifact.js "${root}-smoke/app" "$GITHUB_SHA" "$expected"
+            cmp "${root}-smoke/.node-version" "${root}-smoke/app/.node-version"
+            cmp "${root}-smoke/discloud.config" "${root}-smoke/app/discloud.config"
+            cmp "${root}-smoke/scripts/discloudBootstrap.cjs" "${root}-smoke/app/scripts/discloudBootstrap.cjs"
+            node --check "${root}-smoke/app/src/index.js"
+          done
+          node "$RUNNER_TEMP/notag-homologation-smoke/scripts/discloudBootstrap.cjs" --prepare
+          git archive --format=tar.gz -o "$RUNNER_TEMP/hml-tests.tar.gz" HEAD test scripts
+          (cd "$RUNNER_TEMP" && sha256sum hml-tests.tar.gz > hml-tests.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: notag-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/notag-release.zip
+            ${{ runner.temp }}/notag-release.zip.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/refatoracao-estrutural'
+        with:
+          name: notag-homologacao-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/notag-homologation.zip
+            ${{ runner.temp }}/notag-homologation.zip.sha256
+            ${{ runner.temp }}/hml-tests.tar.gz
+            ${{ runner.temp }}/hml-tests.tar.gz.sha256

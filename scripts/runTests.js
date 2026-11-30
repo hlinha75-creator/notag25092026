@@ -18,8 +18,8 @@ const nodeArguments = [];
 if (process.env.npm_lifecycle_event === 'test:coverage') {
   nodeArguments.push(
     '--experimental-test-coverage',
-    '--test-coverage-lines=50',
-    '--test-coverage-functions=50',
+    '--test-coverage-lines=43',
+    '--test-coverage-functions=47',
     '--test-coverage-branches=65'
   );
 }

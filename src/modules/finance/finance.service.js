@@ -111,6 +111,18 @@ function takePaymentRequestDraft(id) {
 }
 
 function requestWithdraw({ userId, amount, note }) {
+  userId = accountLinks.resolvePrimaryUserId(userId);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error('O valor do saque precisa ser um inteiro maior que zero.');
+  }
+  const pending = repo.getPendingWithdrawForUser(userId);
+  if (pending) {
+    throw new Error(`Voce ja possui o saque #${pending.id} pendente.`);
+  }
+  const balance = repo.getBalance(userId);
+  if (amount > balance) {
+    throw new Error(`Saldo insuficiente. Disponivel: ${formatSilver(balance)}.`);
+  }
   return repo.createWithdrawRequest({ userId, amount, note });
 }
 
@@ -156,6 +168,13 @@ const payWithdraw = transaction(({ requestId, actorId }) => {
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (!['requested', 'approved'].includes(request.status)) {
     throw new Error('Solicitacao de saque nao esta pendente.');
+  }
+  const currentBalance = repo.getBalance(request.user_id);
+  if (request.amount > currentBalance) {
+    throw new Error(
+      `O saque #${request.id} e de ${formatSilver(request.amount)}, mas o saldo disponivel e ${formatSilver(currentBalance)}. `
+      + 'Recuse este pedido e solicite um novo valor.'
+    );
   }
   const result = applyBalanceTransaction({
     type: 'withdraw_paid',

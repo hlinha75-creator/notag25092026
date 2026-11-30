@@ -2,10 +2,16 @@ const { EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { getDatabase, transaction } = require('../../database/connection');
 const { formatFame } = require('./fame.service');
+const { requestAlbionJson } = require('./albionApi.service');
 
 const DEFAULT_API_BASE = 'https://gameinfo-ams.albiononline.com/api/gameinfo';
 const GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
 const POST_AFTER_HOUR = 9;
+const API_CONCURRENCY = 1;
+const API_THROTTLE_MS = 1500;
+const API_RETRIES = 4;
+const API_TIMEOUT_MS = 15000;
+const API_MAX_RETRY_DELAY_MS = 30000;
 const CATEGORIES = [
   ['pveFame', 'PvE'],
   ['pvpFame', 'PvP'],
@@ -115,14 +121,23 @@ function registeredAlbionNames() {
 
 async function fetchFameRanking(names, options = {}) {
   const { fetchImpl = fetch, apiBase = process.env.ALBION_API_BASE || DEFAULT_API_BASE } = options;
-  const concurrency = Math.max(1, Number(options.concurrency || 3));
-  const throttleMs = Math.max(0, Number(options.throttleMs ?? (fetchImpl === fetch ? 300 : 0)));
+  const concurrency = Math.max(1, Number(options.concurrency || API_CONCURRENCY));
+  const throttleMs = Math.max(0, Number(options.throttleMs ?? (fetchImpl === fetch ? API_THROTTLE_MS : 0)));
+  const warnLogger = options.warnLogger || console.warn;
   const uniqueNames = [...new Set(names.map((name) => String(name || '').trim()).filter(Boolean))];
   if (!uniqueNames.length) throw new Error('Nao ha jogadores Albion aprovados para montar o ranking.');
   const results = [];
   for (let index = 0; index < uniqueNames.length; index += concurrency) {
     const batch = uniqueNames.slice(index, index + concurrency);
-    const rows = await Promise.all(batch.map((name) => fetchPlayerFame(name, { ...options, fetchImpl, apiBase })));
+    const rows = await Promise.all(batch.map(async (name) => {
+      try {
+        return await fetchPlayerFame(name, { ...options, fetchImpl, apiBase });
+      } catch (error) {
+        if (error?.status === 429 || isSystemResourceError(error)) throw error;
+        warnLogger(`[ALBION FAMA] Jogador ${name} ignorado apos falha: ${error.message}`);
+        return null;
+      }
+    }));
     results.push(...rows.filter(Boolean));
     if (throttleMs && index + concurrency < uniqueNames.length) await wait(throttleMs);
   }
@@ -135,7 +150,7 @@ async function fetchPveRanking(names, options = {}) {
 }
 
 async function fetchPlayerFame(name, options) {
-  const { fetchImpl, apiBase } = options;
+  const { apiBase } = options;
   const search = await fetchAlbionJson(
     `${apiBase}/search?q=${encodeURIComponent(name)}`,
     `buscar ${name}`,
@@ -156,19 +171,28 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAlbionJson(url, action, options = {}) {
-  const retries = Math.max(1, Number(options.retries || 3));
-  const waitImpl = options.waitImpl || wait;
-  let lastStatus = 0;
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
-    const response = await options.fetchImpl(url);
-    if (response.ok) return response.json();
-    lastStatus = Number(response.status || 0);
-    const retryable = lastStatus === 429 || lastStatus >= 500;
-    if (!retryable || attempt === retries) break;
-    await waitImpl(attempt * 1000);
+async function fetchAlbionJson(url, action, options) {
+  try {
+    return await requestAlbionJson(options.fetchImpl, url, {
+      ...options,
+      minIntervalMs: options.minIntervalMs ?? (options.fetchImpl === fetch ? undefined : 0),
+      retries: options.retries ?? API_RETRIES,
+      timeoutMs: options.timeoutMs ?? API_TIMEOUT_MS,
+      maxRetryDelayMs: options.maxRetryDelayMs ?? API_MAX_RETRY_DELAY_MS,
+      jitterMs: 0,
+      headers: { 'User-Agent': 'Notag-Discord-Bot/1.0' }
+    });
+  } catch (error) {
+    const cause = error.cause || error;
+    const failure = new Error(`Falha ao ${action}: ${error.message}`, { cause });
+    failure.status = cause.status;
+    throw failure;
   }
-  throw new Error(`API Albion respondeu ${lastStatus || 'com erro'} ao ${action}.`);
+}
+
+function isSystemResourceError(error) {
+  const code = error?.code || error?.cause?.code || error?.cause?.cause?.code;
+  return code === 'ENFILE' || code === 'EMFILE';
 }
 
 function extractFame(player, fallbackName = '') {

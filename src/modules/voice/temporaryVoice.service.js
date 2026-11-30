@@ -4,6 +4,7 @@ const {
   ButtonStyle,
   ChannelType,
   MessageFlags,
+  OverwriteType,
   PermissionFlagsBits,
   StringSelectMenuBuilder
 } = require('discord.js');
@@ -57,12 +58,24 @@ function roomPermissionOverwrites(guild, member) {
   return [
     {
       id: guild.roles.everyone.id,
+      type: OverwriteType.Role,
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect],
       deny: [PermissionFlagsBits.Speak, PermissionFlagsBits.Stream]
     },
-    ...memberRoleIds().map((id) => ({ id, allow: memberPermissions })),
+    {
+      id: ids.roles.guest,
+      type: OverwriteType.Role,
+      deny: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.Connect,
+        PermissionFlagsBits.Speak,
+        PermissionFlagsBits.Stream
+      ]
+    },
+    ...memberRoleIds().map((id) => ({ id, type: OverwriteType.Role, allow: memberPermissions })),
     {
       id: member.id,
+      type: OverwriteType.Member,
       allow: [
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.Connect,
@@ -81,7 +94,7 @@ function controlPanelPayload(channelId, ownerId) {
     content: [
       `## Controles da sala de <@${ownerId}>`,
       'Somente o criador pode alterar estas opções.',
-      'Padrão: **sem limite** e pessoas sem a tag Membro **entram sem falar**.'
+      'Padrão: **sem limite** e pessoas sem a tag Membro, exceto Convidado, **entram sem falar**.'
     ].join('\n'),
     components: [
       new ActionRowBuilder().addComponents(
@@ -143,7 +156,7 @@ async function handleButton(interaction) {
   }
   if (action === 'access') {
     return interaction.reply({
-      content: 'Escolha o que pessoas sem a tag Membro podem fazer:',
+      content: 'Escolha o que pessoas sem a tag Membro podem fazer. O cargo Convidado continua sem acesso:',
       components: [new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`temp_voice_select:access:${channelId}`)
@@ -187,6 +200,7 @@ async function handleSelect(interaction) {
       privilegedPermissions,
       { reason: 'Mantendo acesso de membros e equipe na sala temporária' }
     )));
+    await hideChannelFromGuests(channel);
     return interaction.update({
       content: `Acesso sem tag atualizado para **${mode.label}**.`,
       components: []
@@ -242,7 +256,7 @@ async function reconcileTriggerChannels(guild, parentId) {
       if (configured.name !== TRIGGER_NAME) {
         await configured.setName?.(TRIGGER_NAME, 'Padronizando o gatilho de salas temporarias').catch(() => {});
       }
-      await removeDuplicateTriggers(sortedTriggerCandidates(guild, parentId), configured);
+      await removeDuplicateTriggers(guild, sortedTriggerCandidates(guild, parentId), configured);
       return configured;
     }
   }
@@ -253,15 +267,29 @@ async function reconcileTriggerChannels(guild, parentId) {
   if (canonical.name !== TRIGGER_NAME) {
     await canonical.setName?.(TRIGGER_NAME, 'Padronizando o gatilho de salas temporarias').catch(() => {});
   }
-  await removeDuplicateTriggers(candidates, canonical);
+  await removeDuplicateTriggers(guild, candidates, canonical);
   return canonical;
 }
 
-async function removeDuplicateTriggers(candidates, canonical) {
+function hasVoiceOccupants(guild, channel) {
+  const states = guild.voiceStates?.cache;
+  return states ? [...states.values()].some((state) => state.channelId === channel.id) : channel.members?.size > 0;
+}
+
+async function removeDuplicateTriggers(guild, candidates, canonical) {
   for (const duplicate of candidates) {
-    if (duplicate.id === canonical.id || duplicate.members?.size > 0) continue;
+    if (duplicate.id === canonical.id || hasVoiceOccupants(guild, duplicate)) continue;
     await duplicate.delete('Removendo gatilho duplicado de salas temporarias').catch(() => {});
   }
+}
+
+async function hideChannelFromGuests(channel) {
+  if (!ids.roles.guest || !channel?.permissionOverwrites?.edit) return;
+  await channel.permissionOverwrites.edit(
+    ids.roles.guest,
+    { ViewChannel: false, Connect: false, Speak: false, Stream: false },
+    { reason: 'Cargo Convidado restrito aos canais autorizados' }
+  );
 }
 
 async function ensureTriggerChannel(guild) {
@@ -270,7 +298,10 @@ async function ensureTriggerChannel(guild) {
   const task = (async () => {
     const parentId = await resolveParentId(guild);
     const existing = await reconcileTriggerChannels(guild, parentId);
-    if (existing) return existing;
+    if (existing) {
+      await hideChannelFromGuests(existing);
+      return existing;
+    }
     await guild.channels.create({
       name: TRIGGER_NAME,
       type: ChannelType.GuildVoice,
@@ -278,7 +309,9 @@ async function ensureTriggerChannel(guild) {
       reason: 'Canal para criacao automatica de salas temporarias'
     });
     await guild.channels.fetch().catch(() => null);
-    return reconcileTriggerChannels(guild, parentId);
+    const created = await reconcileTriggerChannels(guild, parentId);
+    await hideChannelFromGuests(created);
+    return created;
   })().finally(() => ensuringForGuild.delete(guild.id));
   ensuringForGuild.set(guild.id, task);
   return task;
@@ -292,15 +325,13 @@ async function deleteIfEmpty(guild, channelId) {
     repo.remove(channelId);
     return { deleted: false, reason: 'missing' };
   }
-  if (channel.members?.size > 0) return { deleted: false, reason: 'occupied' };
+  if (hasVoiceOccupants(guild, channel)) return { deleted: false, reason: 'occupied' };
   await channel.delete('Sala temporaria ficou vazia');
   repo.remove(channelId);
   return { deleted: true };
 }
 
-async function createOrReuseRoom(newState, trigger) {
-  const member = newState.member;
-  const guild = newState.guild;
+async function createOrReuseRoom(guild, member, trigger) {
   const key = `${guild.id}:${member.id}`;
   const pending = creatingForMember.get(key);
   if (pending) return pending;
@@ -340,12 +371,14 @@ async function createOrReuseRoom(newState, trigger) {
 
 async function handleVoiceStateUpdate(oldState, newState) {
   if (oldState.channelId === newState.channelId) return null;
-  const member = newState.member || oldState.member;
-  if (!member || member.user?.bot) return null;
+  const { guild, channelId, id } = newState;
   let result = null;
-  if (newState.channelId) {
-    const trigger = await ensureTriggerChannel(newState.guild);
-    if (newState.channelId === trigger.id) result = await createOrReuseRoom(newState, trigger);
+  if (channelId && (channelId === env.tempVoiceTriggerChannelId || isTriggerName(newState.channel?.name))) {
+    const member = newState.member || await guild.members.fetch({ user: id, cache: false });
+    if (!member.user?.bot) {
+      const trigger = await ensureTriggerChannel(guild);
+      if (newState.channelId === trigger?.id) result = await createOrReuseRoom(guild, member, trigger);
+    }
   }
   if (oldState.channelId && oldState.channelId !== result?.channel?.id) {
     await deleteIfEmpty(oldState.guild, oldState.channelId);

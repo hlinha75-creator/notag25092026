@@ -96,15 +96,14 @@ const emojiRefs = {
 const raidAvalonSlots = { tank: 3, healer: 3, support: 3, dps: 11 };
 const raidAvalonWeaponSlots = {
   tank: ['Martelo', 'Incubus', 'Quebra Reinos'],
-  healer: ['Fallen', 'Raiz', 'Hallow'],
+  healer: ['Hallow', 'Fallen', 'Raiz'],
   support: ['SC', 'Enig', 'Danacao'],
   dps: ['Aguia', 'Uivo Frio', 'Furabruma', 'Repetidor 1', 'Repetidor 2', 'Repetidor 3', 'Repetidor 4', 'Repetidor 5', 'Repetidor 6', 'Repetidor 7', 'Repetidor 8']
 };
 const raidAvalonUnlockRules = {
   raiz: 6,
   quebra_reinos: 7,
-  danacao: 8,
-  hallow: 9
+  danacao: 8
 };
 const raidAvalonWeapons = Object.fromEntries(
   Object.entries(raidAvalonWeaponSlots).map(([role, weapons]) => [role, [...new Set(weapons)]])
@@ -394,7 +393,7 @@ function worldBossAnnouncementDescription(event) {
   const status = event.status === 'running' ? '\n\n\u{1F7E2} **EVENTO EM ANDAMENTO**' : '';
   return [
     '# \u2694\uFE0F FARM WORLD BOSS \u2694\uFE0F',
-    `> **\u{1F552} Horario:** ${event.scheduled_time || '00:00 as 02:00 UTC'}`,
+    `> **\u{1F552} Horario:** ${formatScheduleWithCountdown(event.scheduled_time || '00:00 as 02:00 UTC')}`,
     `> **\u{1F4CD} Local:** ${event.location || 'DK / Vulcano'}`,
     `> **\u{1F4DA} [BUILDS](${buildUrl})**`,
     '',
@@ -427,19 +426,20 @@ function commonEventAnnouncement(event, participants, options = {}) {
   const spectators = participants.filter((participant) => participant.is_spectator);
   const paused = participants.filter((participant) => !participant.is_spectator && participant.is_paused);
   const customMeta = repo.getCustomEventMeta(event.id);
+  const freeDpsRoaming = isFreeDpsRoaming(event, customMeta);
   const visualBuildMeta = repo.getVisualEventBuildMeta(event.id);
   const customSlots = customMeta || visualBuildMeta ? repo.listCustomEventSlots(event.id) : [];
   const dpsPool = customMeta ? repo.listCustomEventDpsWeapons(event.id) : [];
   const filled = active.length;
   const timing = options.running
     ? `em andamento - ${options.elapsed || '0m'}`
-    : customMeta
-      ? event.scheduled_time
-      : eventTimeLabel(event.scheduled_time);
+    : eventTimeLabel(event.scheduled_time, { localTime: freeDpsRoaming });
   const lines = [
     `## ${eventEmoji(event)} ${title}${timing ? ` (${timing})` : ''}`,
     '',
-    ...(customMeta
+    ...(freeDpsRoaming
+      ? [`**Local:** ${event.location || 'Nao informado'}`, event.description].filter(Boolean)
+      : customMeta
       ? customEventDetailLines(event, customMeta)
       : [
           `**Tipo:** ${eventTypeLabel(event.content_type)}`,
@@ -450,6 +450,7 @@ function commonEventAnnouncement(event, participants, options = {}) {
         ].filter(Boolean)),
     '',
     `### Composicao (${filled}/${totalSlots})`,
+    ...(freeDpsRoaming ? [`**Vagas livres:** ${roamingVacancies(event, active, customSlots)}`] : []),
     '',
     ...compositionLines(event, active, customSlots, dpsPool, visualBuildMeta, options.client),
     '',
@@ -460,6 +461,19 @@ function commonEventAnnouncement(event, participants, options = {}) {
     ...(paused.length ? [`**Pausados:** ${paused.map((participant) => `<@${participant.discord_id}>`).join(', ')}`] : [])
   ];
   return lines.join('\n').slice(0, 4096);
+}
+
+function isFreeDpsRoaming(event, customMeta) {
+  return event.content_type === 'roaming' && customMeta?.dps_policy === 'role_free';
+}
+
+function roamingVacancies(event, participants, slots) {
+  const vacant = slots.filter((slot) => slot.role !== 'dps' && slot.slot_label && !participants.some((participant) => (
+    participant.role === slot.role && participant.custom_slot_index === slot.slot_index
+  ))).map((slot) => slot.slot_label);
+  const freeDps = event.dps_slots - participants.filter((participant) => participant.role === 'dps').length;
+  if (freeDps > 0) vacant.push(`${freeDps} DPS`);
+  return vacant.join(', ') || 'Nenhuma';
 }
 
 function eventAudienceLabel(audience) {
@@ -594,10 +608,11 @@ function roleLineLabel(role, index, total, options = {}) {
 function eventEmoji(event) {
   return eventTypeEmoji(event.content_type);
 }
-function eventTimeLabel(value) {
+function eventTimeLabel(value, { localTime = false } = {}) {
   const start = parseAlbionEventTime(value);
   if (!start) return value || '';
-  return discordTimestamp(start, 'R');
+  const time = localTime ? discordTimestamp(start, 'f') : formatAlbionScheduleText(value, start);
+  return `${time} \u2022 ${discordTimestamp(start, 'R')}`;
 }
 
 function roleOccupants(event, participants, role) {
@@ -1017,22 +1032,28 @@ async function configureSpecialWeaponMode(eventId, contentType, mode) {
 }
 
 async function createEventFromFields(interaction, fields) {
-  const event = repo.createEvent({
-    creatorId: fields.creatorId || interaction.user.id,
-    title: fields.title,
-    description: fields.description,
-    location: fields.location,
-    scheduledTime: fields.scheduledTime,
-    tankSlots: fields.tankSlots,
-    healerSlots: fields.healerSlots,
-    supportSlots: fields.supportSlots,
-    dpsSlots: fields.dpsSlots,
-    contentType: fields.contentType || 'other',
-    audience: fields.audience || 'public'
-  });
-
   const channelId = eventPostChannelId(fields);
   const channel = await interaction.client.channels.fetch(channelId);
+  if (!channel || typeof channel.send !== 'function') {
+    throw new Error('Canal de publicação do evento não encontrado.');
+  }
+  const event = transaction(() => {
+    const created = repo.createEvent({
+      creatorId: fields.creatorId || interaction.user.id,
+      title: fields.title,
+      description: fields.description,
+      location: fields.location,
+      scheduledTime: fields.scheduledTime,
+      tankSlots: fields.tankSlots,
+      healerSlots: fields.healerSlots,
+      supportSlots: fields.supportSlots,
+      dpsSlots: fields.dpsSlots,
+      contentType: fields.contentType || 'other',
+      audience: fields.audience || 'public'
+    });
+    if (fields.customEvent) repo.createCustomEventMeta({ ...fields.customEvent, eventId: created.id });
+    return created;
+  })();
   if (isPingContentChannel(channel.id)) {
     await syncPingContentIndex(interaction.client, channel).catch((error) => {
       console.error('[EVENTO] Falha ao preparar o indice do ping-content:', error);
@@ -1043,11 +1064,19 @@ async function createEventFromFields(interaction, fields) {
     ?? (defaultMentionRoles.map((roleId) => `<@&${roleId}>`).join(' ') || undefined);
   const allowedMentions = fields.allowedMentions
     ?? (defaultMentionRoles.length ? { parse: [], roles: defaultMentionRoles } : { parse: [] });
-  const message = await channel.send({
-    content: messageContent,
-    ...eventPublicationPayload(event, [], channel.id, interaction.client),
-    allowedMentions
-  });
+  let message;
+  try {
+    message = await channel.send({
+      content: messageContent,
+      ...eventPublicationPayload(event, [], channel.id, interaction.client),
+      allowedMentions
+    });
+  } catch (error) {
+    if (fields.customEvent) {
+      repo.updateEvent(event.id, { status: 'cancelled', cancel_reason: 'Falha ao publicar o evento no Discord' });
+    }
+    throw error;
+  }
   repo.updateEvent(event.id, { message_id: message.id, message_channel_id: channel.id });
   if (isPingContentChannel(channel.id)) {
     await syncPingContentIndex(interaction.client, channel).catch((error) => {
@@ -1501,6 +1530,7 @@ async function repairMisroutedEventPublications(client) {
   for (const event of repo.listInteractiveEvents()) {
     if (event.message_channel_id !== ids.channels.participate) continue;
     if (repo.getRaidAvalonEventMeta(event.id) || isRaidEventFields(event)) continue;
+    if (isFreeDpsRoaming(event, repo.getCustomEventMeta(event.id))) continue;
     await syncEventPublication(client, event.id, { channelId: ids.channels.pingContent });
     repaired.push(event.id);
   }
@@ -1558,6 +1588,9 @@ async function refreshRunningEventMessages(client) {
 async function joinEvent(interaction, eventId, role) {
   const event = repo.getEvent(eventId);
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
+  if (role === 'dps' && isFreeDpsRoaming(event, repo.getCustomEventMeta(eventId))) {
+    return joinCustomEventSlot(interaction, eventId, role);
+  }
   await assertEventAudience(interaction, event);
   if (!canJoinEventRole(event, interaction.user.id, role)) {
     throw new Error(`Nao ha vaga livre para ${roleButtonLabel(role)} neste evento.`);
@@ -1582,8 +1615,10 @@ async function joinEvent(interaction, eventId, role) {
 
 function customEventSlotOptions(eventId, role, discordId) {
   const event = repo.getEvent(eventId);
-  const configured = repo.getCustomEventMeta(eventId) || repo.getVisualEventBuildMeta(eventId);
+  const customMeta = repo.getCustomEventMeta(eventId);
+  const configured = customMeta || repo.getVisualEventBuildMeta(eventId);
   if (!event || !configured || !eventRoles.includes(role)) return [];
+  const freeDpsRoaming = isFreeDpsRoaming(event, customMeta);
   if (role === 'dps' && repo.listCustomEventDpsWeapons(eventId).length > 0) {
     return customEventDpsWeaponOptions(eventId, discordId);
   }
@@ -1602,11 +1637,12 @@ function customEventSlotOptions(eventId, role, discordId) {
   return slots
     .filter((slot) => !occupied.has(slot.slot_index) || occupied.get(slot.slot_index) === discordId)
     .map((slot) => {
-      const baseLabel = role === 'dps' && Number(slot.slot_index) === Number(event.dps_slots)
+      const baseLabel = !freeDpsRoaming && role === 'dps' && Number(slot.slot_index) === Number(event.dps_slots)
         ? 'Looter'
         : `${roleButtonLabel(role)} ${slot.slot_index}`;
+      const label = slot.slot_label && !freeDpsRoaming ? `${baseLabel} - ${slot.slot_label}` : slot.slot_label || baseLabel;
       return {
-        label: String(slot.slot_label ? `${baseLabel} - ${slot.slot_label}` : baseLabel).slice(0, 100),
+        label: label.slice(0, 100),
         value: `${role}|${slot.slot_index}`,
         description: occupied.get(slot.slot_index) === discordId ? 'Sua vaga atual' : 'Vaga livre',
         ...(slot.emoji_id ? { emoji: { id: slot.emoji_id, name: slot.emoji_name || 'build' } } : {})
@@ -1674,23 +1710,29 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
   const event = repo.getEvent(eventId);
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
   await assertEventAudience(interaction, event);
-  if (!repo.getCustomEventMeta(eventId) && !repo.getVisualEventBuildMeta(eventId)) {
+  const customMeta = repo.getCustomEventMeta(eventId);
+  if (!customMeta && !repo.getVisualEventBuildMeta(eventId)) {
     throw new Error('Esse evento nao possui uma composicao visual configurada.');
   }
-  const slot = repo.listCustomEventSlots(eventId).find((candidate) => (
-    candidate.role === role && candidate.slot_index === Number(slotIndex)
-  ));
-  if (!slot) throw new Error('Essa vaga nao existe neste evento.');
-  const occupied = repo.listParticipants(eventId).find((participant) => (
+  const participants = repo.listParticipants(eventId);
+  const previous = participants.find((participant) => participant.discord_id === interaction.user.id);
+  const occupied = new Set(participants.filter((participant) => (
     !participant.is_spectator
     && !participant.is_paused
     && participant.role === role
-    && Number(participant.custom_slot_index) === Number(slotIndex)
     && participant.discord_id !== interaction.user.id
-  ));
-  if (occupied) throw new Error('Essa vaga acabou de ser ocupada. Escolha outra.');
+  )).map((participant) => participant.custom_slot_index));
+  const slots = repo.listCustomEventSlots(eventId).filter((slot) => slot.role === role);
+  if (slotIndex === undefined && role === 'dps' && isFreeDpsRoaming(event, customMeta)) {
+    const available = slots.filter((slot) => !occupied.has(slot.slot_index));
+    slotIndex = available.find((slot) => previous?.role === role && previous.custom_slot_index === slot.slot_index)?.slot_index
+      ?? available[0]?.slot_index;
+    if (slotIndex === undefined) throw new Error('Nao ha vaga livre para DPS neste evento.');
+  }
+  const slot = slots.find((candidate) => candidate.slot_index === Number(slotIndex));
+  if (!slot) throw new Error('Essa vaga nao existe neste evento.');
+  if (occupied.has(slot.slot_index)) throw new Error('Essa vaga acabou de ser ocupada. Escolha outra.');
 
-  const previous = repo.getParticipant({ eventId, discordId: interaction.user.id });
   try {
     repo.upsertParticipant({
       eventId,
@@ -2192,9 +2234,19 @@ async function autoJoinRunningEvent(interaction, eventId) {
   const event = repo.getEvent(eventId);
   if (!event || event.status !== 'running') throw new Error('Evento nao esta em andamento.');
   const existing = repo.getParticipant({ eventId, discordId: interaction.user.id });
-  const role = existing && !existing.is_spectator && !existing.is_paused
-    ? existing.role
-    : firstAvailableRole(event, repo.listParticipants(eventId));
+  const current = existing && !existing.is_spectator && !existing.is_paused ? existing : null;
+  if (isFreeDpsRoaming(event, repo.getCustomEventMeta(eventId))) {
+    if (current?.custom_slot_index != null) {
+      await joinCustomEventSlot(interaction, eventId, current.role, current.custom_slot_index);
+      return current.role;
+    }
+    if (!canJoinEventRole(event, interaction.user.id, 'dps')) {
+      throw new Error('Nao ha vagas livres de DPS. Use **Trocar funcao** para escolher outra vaga.');
+    }
+    await joinEvent(interaction, eventId, 'dps');
+    return 'dps';
+  }
+  const role = current?.role || firstAvailableRole(event, repo.listParticipants(eventId));
   if (!role) throw new Error('Nao ha vagas livres neste evento. Use Assistir se quiser acompanhar.');
   await joinEvent(interaction, eventId, role);
   return role;
@@ -3148,6 +3200,27 @@ async function deleteEventMessage(client, eventId) {
   if (isPingContentChannel(event.message_channel_id)) await syncPingContentIndex(client, channel);
 }
 
+function lootCalculationField(review) {
+  const lootTotal = Number(review?.loot_total || 0);
+  const silverBags = Number(review?.silver_bags || 0);
+  const repair = Number(review?.repair || 0);
+  const taxPercent = Number(review?.tax_percent || 0);
+  const taxableAmount = lootTotal + silverBags - repair;
+  const taxAmount = Math.floor((taxableAmount * taxPercent) / 100);
+
+  return {
+    name: 'Calculo financeiro',
+    value: [
+      `Loot: **${formatSilver(lootTotal)}**`,
+      `+ Silver: **${formatSilver(silverBags)}**`,
+      `- Reparo: **${formatSilver(repair)}**`,
+      `- Taxa (${taxPercent}%): **${formatSilver(taxAmount)}**`,
+      `= Lucro liquido: **${formatSilver(review?.net_loot || 0)}**`
+    ].join('\n'),
+    inline: false
+  };
+}
+
 function reviewEmbed(eventId) {
   const event = repo.getEvent(eventId);
   const review = repo.getReview(eventId);
@@ -3163,7 +3236,7 @@ function reviewEmbed(eventId) {
     .setTitle(event.status === 'approved' ? 'Evento finalizado' : event.status === 'pending_payment' ? 'Pagamento pendente' : 'Revisao de participacao')
     .setDescription(`**${formatEventTitle(event.title)}**\n${event.event_code}`)
     .addFields(
-      { name: 'Loot liquido', value: formatSilver(review?.net_loot || 0), inline: true },
+      lootCalculationField(review),
       { name: 'Evidencias', value: embedFieldValue(review?.evidence_notes || 'Anexe/cole DPS meter, fama total e CSV do loot logger no canal de revisao.'), inline: false },
       ...embedLinesFields('Participantes', lines, 'Nenhum participante com tempo contabilizado.')
     )
@@ -3217,7 +3290,7 @@ function dpsMeterEmbed(eventId) {
     .addFields(
       { name: 'Criador', value: `<@${event.creator_id}>`, inline: true },
       { name: 'Horario', value: event.scheduled_time || 'Nao informado', inline: true },
-      { name: 'Loot liquido', value: formatSilver(review?.net_loot || 0), inline: true },
+      lootCalculationField(review),
       { name: 'Evidencias', value: embedFieldValue(review?.evidence_notes || 'Aguardando prints/links/CSV no canal de revisao.'), inline: false },
       ...embedLinesFields('Participantes', lines, 'Nenhum participante.')
     )
@@ -3338,11 +3411,19 @@ function formatRaidSchedule(value) {
   return `${formatAlbionScheduleText(text, startAt)} (${discordTimestamp(startAt, 'R')})`;
 }
 
+function formatScheduleWithCountdown(value) {
+  const text = String(value || '').trim();
+  if (!text) return 'horario nao informado';
+  const startAt = parseAlbionEventTime(text);
+  return startAt ? `${text} (${discordTimestamp(startAt, 'R')})` : text;
+}
+
 function formatAlbionScheduleText(text, startAt) {
-  const dateMatch = String(text || '').match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b/);
+  const dateMatch = String(text || '').match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
   const time = `${String(startAt.getUTCHours()).padStart(2, '0')}:${String(startAt.getUTCMinutes()).padStart(2, '0')}`;
   if (dateMatch) {
-    return `${dateMatch[1].padStart(2, '0')}/${dateMatch[2].padStart(2, '0')} as ${time} UTC`;
+    const year = dateMatch[3] ? `/${dateMatch[3]}` : '';
+    return `${dateMatch[1].padStart(2, '0')}/${dateMatch[2].padStart(2, '0')}${year} as ${time} UTC`;
   }
   return `Hoje as ${time} UTC`;
 }
