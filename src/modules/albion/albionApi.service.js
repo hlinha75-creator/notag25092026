@@ -1,6 +1,8 @@
 const DEFAULT_MIN_INTERVAL_MS = 350;
 const DEFAULT_RETRIES = 5;
 const DEFAULT_TIMEOUT_MS = 45000;
+const RATE_LIMIT_BACKOFF_MS = 5000;
+const MAX_RATE_LIMIT_BACKOFF_MS = 60000;
 
 const queues = new WeakMap();
 
@@ -42,7 +44,7 @@ function apiError(response) {
 }
 
 function enqueueRequest(fetchImpl, operation, options = {}) {
-  if (!queues.has(fetchImpl)) queues.set(fetchImpl, { tail: Promise.resolve(), nextRequestAt: 0 });
+  if (!queues.has(fetchImpl)) queues.set(fetchImpl, { tail: Promise.resolve(), nextRequestAt: 0, rateLimitBackoffMs: 0 });
   const queue = queues.get(fetchImpl);
   const waitImpl = options.waitImpl || wait;
   const task = queue.tail.then(async () => {
@@ -50,14 +52,20 @@ function enqueueRequest(fetchImpl, operation, options = {}) {
     if (delay > 0) await waitImpl(delay);
     queue.nextRequestAt = 0;
     try {
-      return await operation();
+      const result = await operation();
+      queue.rateLimitBackoffMs = 0;
+      return result;
     } catch (error) {
-      if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0) {
+      if (error?.status === 429) {
+        queue.rateLimitBackoffMs = Math.min(MAX_RATE_LIMIT_BACKOFF_MS,
+          queue.rateLimitBackoffMs * 2 || RATE_LIMIT_BACKOFF_MS);
+        queue.nextRequestAt = Date.now() + (error.retryAfterMs ?? queue.rateLimitBackoffMs);
+      } else if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0) {
         queue.nextRequestAt = Date.now() + error.retryAfterMs;
       }
       throw error;
     } finally {
-      queue.nextRequestAt = Math.max(queue.nextRequestAt, Date.now() + minIntervalMs(options));
+      queue.nextRequestAt = Math.max(queue.nextRequestAt, Date.now() + Math.max(minIntervalMs(options), options.requestSpacingMs ?? 0));
     }
   });
   queue.tail = task.catch(() => {});
@@ -99,9 +107,8 @@ async function requestAlbionJson(fetchImpl, url, options = {}) {
       const retryable = error?.name === 'AbortError' || error?.retryable || error instanceof TypeError
         || ['EAI_AGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'].includes(code);
       if (!retryable || attempt === retries) break;
-      // A fila global ja aplica o Retry-After a todas as chamadas. Para outros
-      // erros temporarios, aguarda o backoff antes de enfileirar a retentativa.
-      if (error?.retryAfterMs == null) {
+      // A fila comum aplica a espera do 429 e qualquer Retry-After.
+      if (error?.status !== 429 && error?.retryAfterMs == null) {
         await (options.waitImpl || wait)(retryDelayMs(error, attempt, options));
       }
     }

@@ -32,3 +32,9 @@
 Execute `npm ci --engine-strict`, `npm test` e `npm run test:coverage` com Node 22. O CI também verifica sintaxe, arquivos rastreados e dependências. Testes usam bancos temporários.
 
 Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da correção. O cenário usa Discord simulado e SQLite temporário e verifica um único envio após a correção. A falha de transporte preserva a causa no log e permite nova tentativa com a mesma chave.
+
+## Pós-publicação de 02/12/2026
+
+- `test/balanceBackup.test.js` simula São Paulo e a fronteira de 24 horas de um `CURRENT_TIMESTAMP` UTC, com envio único em SQLite sintético.
+- `test/albionApi.test.js` simula HTTP 429 com e sem `Retry-After`, concorrência entre os clientes reais de PvE e killfeed e recuperação após desaceleração compartilhada. A fila continua protegida quando um chamador esgota suas tentativas.
+- `test/notag.local.test.js` comprova reutilização temporária do ID, consulta de fama fresca a cada rodada e nova pesquisa se o personagem mudou de nome.

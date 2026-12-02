@@ -2,7 +2,8 @@ const { EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { getDatabase, transaction } = require('../../database/connection');
 const { formatFame } = require('./fame.service');
-const { requestAlbionJson, wait } = require('./albionApi.service');
+const { requestAlbionJson } = require('./albionApi.service');
+const { createExpiringStore } = require('../../runtime/expiringStore');
 
 const DEFAULT_API_BASE = 'https://gameinfo-ams.albiononline.com/api/gameinfo';
 const GUILD_NAME = process.env.ALBION_GUILD_NAME || 'NoTag';
@@ -12,6 +13,8 @@ const API_THROTTLE_MS = 1500;
 const API_RETRIES = 4;
 const API_TIMEOUT_MS = 15000;
 const API_MAX_RETRY_DELAY_MS = 30000;
+const IDENTITY_TTL_MS = 6 * 60 * 60 * 1000;
+const identitiesByTransport = new WeakMap();
 const CATEGORIES = [
   ['pveFame', 'PvE'],
   ['pvpFame', 'PvP'],
@@ -131,7 +134,7 @@ async function fetchFameRanking(names, options = {}) {
     const batch = uniqueNames.slice(index, index + concurrency);
     const rows = await Promise.all(batch.map(async (name) => {
       try {
-        return await fetchPlayerFame(name, { ...options, fetchImpl, apiBase });
+        return await fetchPlayerFame(name, { ...options, fetchImpl, apiBase, requestSpacingMs: throttleMs });
       } catch (error) {
         if (error?.status === 429 || isSystemResourceError(error)) throw error;
         warnLogger(`[ALBION FAMA] Jogador ${name} ignorado apos falha: ${error.message}`);
@@ -139,7 +142,6 @@ async function fetchFameRanking(names, options = {}) {
       }
     }));
     results.push(...rows.filter(Boolean));
-    if (throttleMs && index + concurrency < uniqueNames.length) await wait(throttleMs);
   }
   return results;
 }
@@ -150,21 +152,40 @@ async function fetchPveRanking(names, options = {}) {
 }
 
 async function fetchPlayerFame(name, options) {
-  const { apiBase } = options;
-  const search = await fetchAlbionJson(
-    `${apiBase}/search?q=${encodeURIComponent(name)}`,
-    `buscar ${name}`,
-    options
+  const { apiBase, fetchImpl } = options;
+  const searchUrl = `${apiBase}/search?q=${encodeURIComponent(name)}`;
+  const lookup = id => fetchAlbionJson(
+    `${apiBase}/players/${encodeURIComponent(id)}`, `consultar ${name}`, options
   );
-  const match = (search.players || []).find((player) => normalizeName(player.Name) === normalizeName(name));
+  if (!identitiesByTransport.has(fetchImpl)) {
+    identitiesByTransport.set(fetchImpl, createExpiringStore({ ttlMs: IDENTITY_TTL_MS }));
+  }
+  const identities = identitiesByTransport.get(fetchImpl);
+  const cached = identities.get(searchUrl);
+  if (cached) {
+    const player = await lookup(cached.Id).catch(error => {
+      if (error.status !== 404) throw error;
+      return null;
+    });
+    if (player?.Name && normalizeName(player.Name) === normalizeName(cached.Name)) {
+      return guildFame(player, cached.Name);
+    }
+    identities.delete(searchUrl);
+  }
+
+  const search = await fetchAlbionJson(searchUrl, `buscar ${name}`, options);
+  const match = (search.players || []).find(player => normalizeName(player.Name) === normalizeName(name));
   if (!match?.Id) return null;
-  const player = await fetchAlbionJson(
-    `${apiBase}/players/${encodeURIComponent(match.Id)}`,
-    `consultar ${name}`,
-    options
-  );
+  const player = await lookup(match.Id);
+  if (player?.Name && normalizeName(player.Name) === normalizeName(match.Name)) {
+    identities.set(searchUrl, { Id: match.Id, Name: match.Name });
+  }
+  return guildFame(player, match.Name || name);
+}
+
+function guildFame(player, fallbackName) {
   if (normalizeGuildName(player?.GuildName) !== normalizeGuildName(GUILD_NAME)) return null;
-  return extractFame(player, match.Name || name);
+  return extractFame(player, fallbackName);
 }
 
 async function fetchAlbionJson(url, action, options) {

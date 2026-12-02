@@ -1053,3 +1053,43 @@ function createDiscordHarness() {
     sentMessages
   };
 }
+
+
+test('ranking reaproveita o ID pesquisado mas consulta fama atual em cada chamada', async () => {
+  const paths = [];
+  let fame = 0;
+  const fetchImpl = async url => {
+    const route = new URL(url).pathname;
+    paths.push(route);
+    if (route.endsWith('/search')) return { ok: true, json: async () => ({ players: [{ Id: '1', Name: 'Ana' }] }) };
+    return { ok: true, json: async () => ({ Name: 'Ana', GuildName: 'NoTag', LifetimeStatistics: { PvE: { Total: ++fame } } }) };
+  };
+  const options = { fetchImpl, apiBase: 'https://example.test/api' };
+  assert.equal((await dailyPveRanking.fetchFameRanking(['Ana'], options))[0].pveFame, 1);
+  assert.equal((await dailyPveRanking.fetchFameRanking(['Ana'], options))[0].pveFame, 2);
+  assert.deepEqual(paths, ['/api/search', '/api/players/1', '/api/players/1']);
+});
+
+
+
+test('ranking invalida um ID em cache quando o personagem muda de nome', async () => {
+  let renamed = false;
+  const paths = [];
+  const fetchImpl = async url => {
+    const route = new URL(url).pathname;
+    paths.push(route);
+    if (route.endsWith('/search')) {
+      return { ok: true, json: async () => ({ players: [{ Id: renamed ? '2' : '1', Name: 'Ana' }] }) };
+    }
+    const oldIdentity = route.endsWith('/1');
+    return { ok: true, json: async () => ({
+      Name: oldIdentity && renamed ? 'Outro' : 'Ana',
+      GuildName: 'NoTag', LifetimeStatistics: { PvE: { Total: oldIdentity ? 100 : 200 } }
+    }) };
+  };
+  const options = { fetchImpl, apiBase: 'https://example.test/api' };
+  assert.equal((await dailyPveRanking.fetchFameRanking(['Ana'], options))[0].pveFame, 100);
+  renamed = true;
+  assert.equal((await dailyPveRanking.fetchFameRanking(['Ana'], options))[0].pveFame, 200);
+  assert.deepEqual(paths, ['/api/search', '/api/players/1', '/api/players/1', '/api/search', '/api/players/2']);
+});
