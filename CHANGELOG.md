@@ -2,6 +2,7 @@
 
 ## Correções pós-publicação
 
+- O lockfile registra ws 8.23.1 para o Gateway e a voz do Discord. A versão corrige o aviso GHSA-37g9-w4hg-h9qr.
 - O backup diário compara os timestamps UTC do SQLite sem depender do fuso do processo. O incidente de 02/12 deslocou o primeiro ciclo elegível das 11h05 para as 14h05.
 - O Top 5 PvE e o killfeed usam a mesma origem do Albion em produção. Em 02/12 ambos receberam HTTP 429 em ciclos coincidentes. O Albion não revelou a cota nem o critério de agrupamento nos logs disponíveis. A fila compartilhada respeita `Retry-After` e, sem esse cabeçalho, aplica espera progressiva de 5 a 60 segundos. O ranking espaça os pedidos em 1,5 segundo e reutiliza por seis horas somente IDs confirmados, consultando fama e guilda a cada rodada.
 
