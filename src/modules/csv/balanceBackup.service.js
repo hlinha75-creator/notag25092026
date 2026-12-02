@@ -16,7 +16,7 @@ async function postEventBalanceBackup(client, eventId) {
 
 async function postDailyBackupIfNeeded(client) {
   const last = lastSentBackup('daily');
-  if (last?.sent_at && Date.now() - Date.parse(last.sent_at) < 24 * 60 * 60 * 1000) {
+  if (last?.sent_at_ms != null && Date.now() - last.sent_at_ms < 24 * 60 * 60 * 1000) {
     return null;
   }
 
@@ -110,7 +110,7 @@ function markBackupFailed({ key, errorMessage }) {
 function lastSentBackup(triggerType) {
   return getDatabase()
     .prepare(`
-      SELECT *
+      SELECT unixepoch(sent_at) * 1000 AS sent_at_ms
       FROM balance_csv_backups
       WHERE trigger_type = ? AND status = 'sent'
       ORDER BY sent_at DESC
