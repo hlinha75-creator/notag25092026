@@ -8,6 +8,7 @@ const { cloneDefaultDpsWeaponPool, normalizeDpsWeaponPool, normalizeDpsWeaponPol
 const sponsoredCtaBuilds = require('../modules/events/sponsoredCtaBuilds.service');
 const { eventTypes, normalizeEventType } = require('../modules/events/eventTypes');
 const compositionRules = require('../modules/events/compositionRules');
+const eventTemplates = require('../modules/events/eventTemplates.service');
 
 const ROLES = ['tank', 'healer', 'support', 'dps'];
 const QUALITIES = new Set(['Normal', 'Bom', 'Notável', 'Excelente', 'Obra-prima']);
@@ -279,12 +280,7 @@ function pingContentBootstrap(actorId) {
     defaultDpsPool: cloneDefaultDpsWeaponPool(),
     eventTypes,
     lastConfiguration: lastConfiguration(actorId),
-    savedConfigurations: eventsRepo.listAllSavedEventConfigurations(actorId).map((row) => ({
-      id: row.id,
-      name: row.name,
-      contentType: row.content_type,
-      configuration: eventsRepo.getSavedEventConfiguration(actorId, row.id)
-    })),
+    savedConfigurations: eventsRepo.listAllSavedEventConfigurations(actorId).map(eventTemplates.viewTemplate),
     limits: { maxSlots: MAX_SLOTS }
   };
 }
@@ -292,7 +288,17 @@ function pingContentBootstrap(actorId) {
 function savePublishedConfiguration(actorId, eventId, name) {
   const event = eventsRepo.getEvent(Number(eventId));
   if (!event || String(event.creator_id) !== String(actorId)) throw actionError('Evento não disponível para salvar.', 404);
-  return eventsRepo.saveEventConfiguration({ creatorId: actorId, eventId: event.id, kind: 'custom', contentType: event.content_type, name });
+  const kind = eventsRepo.getCustomEventMeta(event.id) ? 'custom'
+    : eventsRepo.getRaidAvalonEventMeta(event.id) ? 'raid'
+    : eventsRepo.getWorldBossEventMeta(event.id) ? 'world' : 'common';
+  const saved = eventsRepo.saveEventConfiguration({
+    creatorId: actorId, eventId: event.id, kind, contentType: event.content_type, name
+  });
+  return { ...saved, ...eventTemplates.viewTemplate(saved) };
+}
+
+function updatePublishedConfiguration(actorId, templateId, input, duplicate) {
+  return eventTemplates.viewTemplate(eventTemplates.editTemplate({ creatorId: actorId, templateId, input, duplicate }));
 }
 
 function deletePublishedConfiguration(actorId, templateId) {
@@ -300,4 +306,7 @@ function deletePublishedConfiguration(actorId, templateId) {
   return { deleted: true };
 }
 
-module.exports = { createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration, validateVisualEventInput };
+module.exports = {
+  createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration,
+  updatePublishedConfiguration, validateVisualEventInput
+};

@@ -11,7 +11,9 @@ const { getPortalData } = require('./portal.repository');
 const { changePortalParticipation } = require('./portal-events.service');
 const { cancelPortalWithdraw, editPortalWithdraw, requestPortalWithdraw } = require('./portal-finance.service');
 const { manageStaffEvent } = require('./staff-events.service');
-const { createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration } = require('./pingcontent.service');
+const {
+  createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration, updatePublishedConfiguration
+} = require('./pingcontent.service');
 const { manageStaffWithdraw } = require('./staff-finance.service');
 const { getRegistrationQueue, manageStaffRegistration } = require('./staff-registration.service');
 const { getMemberRosterData, manageMemberRoster } = require('./staff-member-roster.service');
@@ -609,6 +611,13 @@ function createRequestHandler(client, options = {}) {
           }
           if (form.get('action') === 'delete_config') {
             return json(res, 200, { result: deletePublishedConfiguration(session.id, form.get('templateId')) }, isProduction);
+          }
+          const configAction = form.get('action');
+          if (['update_config', 'duplicate_config'].includes(configAction)) {
+            const values = Object.fromEntries(['name', 'title', 'location', 'description', 'favoriteTime']
+              .filter((key) => form.has(key)).map((key) => [key, form.get(key)]));
+            const result = updatePublishedConfiguration(session.id, form.get('templateId'), values, configAction === 'duplicate_config');
+            return json(res, 200, { result }, isProduction);
           }
           const result = await createStaffVisualEvent(client, {
             actorId: session.id,

@@ -3,15 +3,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const http = require('node:http');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-quick-event-'));
 process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
+process.env.DASHBOARD_SESSION_SECRET = 'segredo-sintetico-dos-modelos';
 const { ChannelType, MessageFlags } = require('discord.js');
 const { getDatabase } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
 const rules = require('../src/modules/events/compositionRules');
 const repo = require('../src/modules/events/events.repository');
 const events = require('../src/modules/events/events.service');
+const models = require('../src/modules/events/eventTemplates.service');
+const env = require('../src/config/env');
+const { createRequestHandler } = require('../src/web/server');
+const { SESSION_COOKIE, createSession, readSession } = require('../src/web/auth');
 const quick = require('../src/interactions/quickEvent');
 const { handleInteraction } = require('../src/interactions/router');
 const db = getDatabase();
@@ -81,10 +87,15 @@ function interaction(base, customId, options = {}) {
   const output = {};
   const input = {
     ...base, customId, values: options.values,
+    isButton: () => Boolean(options.button),
     isStringSelectMenu: () => Boolean(options.values),
-    fields: { getTextInputValue: (field) => options[field] },
+    fields: {
+      getTextInputValue: (field) => options[field],
+      fields: new Map(Object.entries(options).map(([key, value]) => [key, { value }]))
+    },
     update: async (payload) => { output.payload = payload; },
     reply: async (payload) => { output.reply = payload; },
+    deferReply: async (payload) => { input.deferred = true; output.deferred = payload; },
     deferUpdate: async () => { input.deferred = true; },
     editReply: async (payload) => { output.payload = payload; },
     showModal: async (modal) => { output.modal = modal.toJSON(); }
@@ -313,4 +324,146 @@ test('reserva atômica protege chamadas de serviço com a mesma chave mesmo sem 
   assert.equal(requestCount(), before + 1);
   assert.equal(records.sends, 1);
   assert.equal(audited(first.id), 1);
+});
+
+function favorite(name, favoriteTime, options = {}) {
+  const event = fixture(options);
+  const saved = repo.saveEventConfiguration({
+    creatorId: event.creator_id, eventId: event.id, kind: 'common', contentType: event.content_type, name
+  });
+  return models.editTemplate({ creatorId: event.creator_id, templateId: saved.id, input: { name, favoriteTime } });
+}
+
+async function panel(base) {
+  return act(base, 'panel:create_event', { button: true });
+}
+
+test('painel privado abre diretamente na prévia favorita e alterna modelo ou dia sem formulário', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const alternate = favorite('Outro favorito', '23:50', { title: 'DG de grupo 8.1' });
+  const preferred = favorite('Modelo principal', '23:55');
+  const opened = await panel(base);
+  assert.equal(opened.deferred.flags, MessageFlags.Ephemeral);
+  const { payload: initial } = opened;
+  assert.match(initial.content, new RegExp(preferred.name));
+  assert.match(initial.embeds[0].toJSON().description, /04\/12\/2026 23:55 UTC/);
+  assert.match(initial.embeds[0].toJSON().description, /No seu fuso:.*<t:\d+:F>/);
+  assert.equal(records.sends, 0);
+  const tomorrow = (await act(base, control(initial, 'shortcut_tomorrow'))).payload;
+  assert.match(tomorrow.embeds[0].toJSON().description, /05\/12\/2026 23:55 UTC/);
+  assert.match((await act(base, control(initial, 'confirm'))).reply.content, /mais recente/);
+  const today = (await act(base, control(tomorrow, 'shortcut_today'))).payload;
+  assert.match(today.embeds[0].toJSON().description, /04\/12\/2026 23:55 UTC/);
+  const alternatePreview = (await act(base, control(today, `favorite_${alternate.id}`))).payload;
+  assert.match(alternatePreview.embeds[0].toJSON().description, /04\/12\/2026 23:50 UTC/);
+  assert.match(alternatePreview.content, /Outro favorito/);
+  const alternateTomorrow = (await act(base, control(alternatePreview, 'shortcut_tomorrow'))).payload;
+  assert.match(alternateTomorrow.embeds[0].toJSON().description, /05\/12\/2026 23:50 UTC/);
+  assert.equal(records.sends, 0);
+  const advanced = (await act(base, control(alternateTomorrow, 'type_menu'))).payload;
+  assert.ok(advanced.components[0].toJSON().components.some(({ custom_id }) => custom_id === 'event_create_type:select'));
+  if (process.env.NOTAG_EXPRESS_DEMO) {
+    fs.writeFileSync(process.env.NOTAG_EXPRESS_DEMO, JSON.stringify({ initial, tomorrow, alternatePreview, alternateTomorrow, advanced }, null, 2));
+  }
+});
+
+test('duas aberturas do painel e o caminho manual da mesma ocorrência usam uma única chave persistida', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const template = favorite('Modelo teste de repetição', '22:00');
+  const first = (await panel(base)).payload;
+  const second = (await panel(base)).payload;
+  const fromManual = await prepare(base, 'saved', { values: [String(template.id)] });
+  const firstId = control(first, 'confirm');
+  const secondId = control(second, 'confirm');
+  assert.notEqual(firstId, secondId);
+  assert.equal(firstId.split(':')[4], secondId.split(':')[4]);
+  assert.equal(firstId.split(':')[4], control(fromManual.preview, 'confirm').split(':')[4]);
+  assert.ok(firstId.length <= 100);
+  const before = requestCount();
+  await Promise.all([act(base, firstId), act(base, secondId), act(base, control(fromManual.preview, 'confirm'))]);
+  assert.equal(records.sends, 1);
+  assert.equal(records.roles, 1);
+  assert.equal(requestCount(), before + 1);
+  const existing = repo.getEventCreationRequest(firstId.split(':')[4], userId, guildId);
+  assert.equal(audited(existing.id), 1);
+  assert.match((await act(base, firstId)).payload.content, new RegExp(existing.event_code));
+});
+
+test('Discord edita e duplica o modelo existente sem regravar publicação ou composição', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const original = favorite('Modelo Discord', '22:00');
+  const details = await act(base, 'event_model:select', { values: [String(original.id)] });
+  assert.match(details.payload.content, /22:00 UTC/);
+  const { modal } = await act(base, `event_model:edit:${original.id}`);
+  assert.equal(modal.components.length, 5);
+  assert.equal(modal.components.at(-1).components[0].value, '22:00');
+  const input = { name: 'Modelo revisado', title: 'Novo título', location: 'Ponte de Caerleon', description: 'Traga comida T8', favoriteTime: '00:15' };
+  const edited = await act(base, modal.custom_id, input);
+  assert.match(edited.payload.content, /00:15 UTC/);
+  const nowSaved = repo.getSavedEventConfiguration(userId, original.id);
+  assert.equal(nowSaved.title, input.title);
+  assert.deepEqual(nowSaved.slots, JSON.parse(original.config_json).slots);
+  assert.equal(repo.getEvent(original.source_event_id).title, fields.title);
+  const copyModal = (await act(base, `event_model:duplicate:${original.id}`)).modal;
+  assert.equal(copyModal.components.at(-1).components[0].value, undefined);
+  await act(base, copyModal.custom_id, { ...input, name: 'Cópia Discord', favoriteTime: '' });
+  const copy = repo.listAllSavedEventConfigurations(userId).find(({ name }) => name === 'Cópia Discord');
+  assert.equal(copy.favorite_time_utc, null);
+  assert.notEqual(copy.id, original.id);
+  assert.equal(copy.config_json, repo.getSavedEventTemplate(userId, original.id).config_json);
+  const denied = await act({ ...base, member: { id: userId } }, modal.custom_id, input);
+  assert.match(denied.reply.content, /permissão/);
+  assert.equal(records.sends, 0);
+});
+
+test('site salva modelo, protege edição e duplicação com sessão e CSRF e atualiza o painel Discord', async (t) => {
+  clock(t);
+  const previous = fixture();
+  const staffId = '100000000000000009';
+  const client = {
+    guilds: {
+      fetch: async () => ({
+        ownerId: userId,
+        members: { fetch: async (id) => ({ id, roles: { cache: new Map([[require('../src/config/ids').roles.staff, {}]]) } }) }
+      })
+    }
+  };
+  const server = http.createServer(createRequestHandler(client));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/api/staff/pingcontent`;
+  function options(id) {
+    const token = createSession({ id, username: 'Fixture' }, env.dashboardSessionSecret);
+    const { csrf } = readSession(token, env.dashboardSessionSecret);
+    return { csrf, headers: { cookie: `${SESSION_COOKIE}=${token}`, origin: new URL(env.dashboardBaseUrl).origin } };
+  }
+  function action(action, data, id = userId, csrfOverride) {
+    const { headers, csrf } = options(id);
+    return fetch(url, { method: 'POST', headers, body: new URLSearchParams({ action, csrf: csrfOverride ?? csrf, ...data }) });
+  }
+  const save = await action('save_config', { eventId: previous.id, name: 'Modelo salvo pelo site' });
+  assert.equal(save.status, 200);
+  const { result: saved } = await save.json();
+  const input = { templateId: saved.id, name: saved.name, title: 'DG do site', location: 'Portal', favoriteTime: '22:15' };
+  assert.equal((await action('update_config', input, userId, 'incorreto')).status, 403);
+  assert.equal((await action('update_config', input, staffId)).status, 404);
+  assert.equal((await action('update_config', { ...input, favoriteTime: '24:00' })).status, 400);
+  assert.equal((await action('update_config', input)).status, 200);
+  const { base, records } = fakeDiscord();
+  const preview = (await panel(base)).payload;
+  assert.match(preview.embeds[0].toJSON().description, /DG do site.*22:15 UTC/);
+  assert.equal((await action('duplicate_config', input)).status, 409);
+  const duplicate = await action('duplicate_config', { ...input, name: 'Cópia site', favoriteTime: '' });
+  assert.equal(duplicate.status, 200);
+  assert.equal((await duplicate.json()).result.favoriteTime, null);
+  const get = await fetch(url, { headers: options(userId).headers });
+  assert.equal(get.status, 200);
+  assert.ok((await get.json()).savedConfigurations.some(({ id, favoriteTime }) => id === saved.id && favoriteTime === '22:15'));
+  assert.equal((await action('update_config', { ...input, favoriteTime: '' })).status, 200);
+  const stale = await act(base, control(preview, 'confirm'));
+  assert.match(stale.reply.content, /modelo favorito mudou/);
+  assert.equal(records.sends, 0);
 });

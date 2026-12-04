@@ -1,9 +1,10 @@
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
   ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle
 } = require('discord.js');
 const { can } = require('../config/permissions');
+const env = require('../config/env');
 const { createExpiringStore } = require('../runtime/expiringStore');
 const events = require('../modules/events/events.service');
 const repo = require('../modules/events/events.repository');
@@ -11,31 +12,53 @@ const eventTypes = require('../modules/events/eventTypes');
 const wizard = require('../modules/events/customEventWizard.service');
 const groupWizard = require('../modules/events/groupDungeonWizard.service');
 const compositionRules = require('../modules/events/compositionRules');
-const modes = require('../modules/events/weaponSelectionModes');
+const { roles, compatible, canUseExpress } = require('../modules/events/eventTemplates.service');
 const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
 const { saveConfigurationComponents } = require('../modules/events/eventTemplates.components');
 
 const sessions = createExpiringStore({ ttlMs: 30 * 60 * 1000 });
-const roles = ['tank', 'healer', 'support', 'dps'];
 const row = (...components) => new ActionRowBuilder().addComponents(components);
-const controlId = (action, session) => `event_fast:${action}:${session.id}:${session.revision}`;
+const controlId = (action, session) => `event_fast:${action}:${session.id}:${session.revision}`
+  + (action === 'confirm' && session.requestId ? `:${session.requestId}` : '');
 
 function button(action, session, label, style = ButtonStyle.Secondary) {
   return new ButtonBuilder().setCustomId(controlId(action, session)).setLabel(label).setStyle(style);
 }
 
-function compatible(config, contentType) {
-  if (!config || config.content_type !== contentType || config.audience !== 'public'
-    || !config.title || !config.location || !config.builds_channel_id
-    || !Array.isArray(config.slots) || !Object.hasOwn(modes.modes, config.composition_mode)) return false;
-  const counts = roles.map((role) => config[`${role}_slots`]);
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  if (!counts.every((count) => Number.isSafeInteger(count) && count >= 0) || total < 1 || total > 20) return false;
-  return config.composition_mode !== 'predefined' || counts.every((count, index) => (
-    Array.from({ length: count }, (_, slotIndex) => slotIndex + 1).every((position) => config.slots.some((slot) => (
-      slot.role === roles[index] && slot.slot_index === position && slot.build_key && slot.slot_label
-    )))
-  ));
+function typeMenuPayload() {
+  return {
+    content: '**Qual tipo de evento?**',
+    embeds: [],
+    components: [
+      row(new StringSelectMenuBuilder().setCustomId('event_create_type:select')
+        .setPlaceholder('Selecione o tipo do evento').addOptions(eventTypes.discordOptions())),
+      row(
+        managementButton(),
+        new ButtonBuilder().setLabel('Abrir criador visual no site').setURL(`${env.dashboardPublicBaseUrl}/pingcontent`).setStyle(ButtonStyle.Link),
+        new ButtonBuilder().setLabel('Planilha de composições').setURL(compositionRules.COMPOSITION_SHEET_URL).setStyle(ButtonStyle.Link)
+      )
+    ]
+  };
+}
+
+function managementButton() {
+  return new ButtonBuilder().setCustomId('event_model:list').setLabel('Meus modelos').setStyle(ButtonStyle.Secondary);
+}
+
+async function openPanel(interaction) {
+  if (!interaction.guildId || !can(interaction.member, 'createEvent')) {
+    return reply(interaction, 'Você não tem permissão para criar eventos.');
+  }
+  const favorites = repo.listFavoriteEventTemplates(interaction.user.id)
+    .filter((template) => canUseExpress(template)).slice(0, 3);
+  if (!favorites.length) return interaction.reply({ ...typeMenuPayload(), flags: MessageFlags.Ephemeral });
+  const session = {
+    id: randomUUID(), creatorId: interaction.user.id, guildId: interaction.guildId,
+    favoriteIds: favorites.map(({ id }) => id), revision: 0
+  };
+  sessions.set(session.id, session);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  return showFavorite(interaction, session, favorites[0].id);
 }
 
 function startPayload(interaction, contentType, savedRows) {
@@ -144,7 +167,7 @@ function previewPayload(session) {
     { name: 'Descrição / requisitos', value: draft.description || 'Sem descrição.' },
     { name: 'Vagas', value: String(draft.slotDefinitions.length), inline: true }
   );
-  return {
+  const payload = {
     content: '**Prévia privada** · Confira os dados e confirme para publicar.',
     embeds: [embed],
     components: [row(
@@ -154,6 +177,26 @@ function previewPayload(session) {
     )],
     allowedMentions: { parse: [] }
   };
+  if (session.favorite) {
+    const now = new Date();
+    session.expressDates = calendarDates(now);
+    const { favorite_time_utc: favoriteTime, name } = session.favorite;
+    const today = `${session.expressDates.today} ${favoriteTime} UTC`;
+    const tomorrow = `${session.expressDates.tomorrow} ${favoriteTime} UTC`;
+    payload.content = `**Prévia privada · ${name}**\nConfira os dados. O evento só será publicado após confirmar.`;
+    payload.components = [
+      row(
+        button('confirm', session, 'Confirmar publicação', ButtonStyle.Success),
+        button('shortcut_today', session, `Hoje · ${favoriteTime} UTC`)
+          .setDisabled(draft.scheduledTime === today || parseAlbionEventTime(today) <= now),
+        button('shortcut_tomorrow', session, `Amanhã · ${favoriteTime} UTC`)
+          .setDisabled(draft.scheduledTime === tomorrow),
+        button('date', session, 'Outra data ou hora')
+      ),
+      ...favoriteRows(session)
+    ];
+  }
+  return payload;
 }
 
 function reply(interaction, content) {
@@ -161,29 +204,15 @@ function reply(interaction, content) {
 }
 
 async function selectConfiguration(interaction, session, action) {
-  const config = action === 'repeat'
-    ? repo.getEventConfiguration(session.creatorId, 'common', session.recentId)
-    : repo.getSavedEventConfiguration(session.creatorId, interaction.values[0]);
+  const template = action === 'saved' ? repo.getSavedEventTemplate(session.creatorId, interaction.values[0]) : null;
+  const config = action === 'repeat' ? repo.getEventConfiguration(session.creatorId, 'common', session.recentId)
+    : repo.parseSavedEventTemplate(template);
   if (!compatible(config, session.contentType)) return reply(interaction, 'Essa configuração não está mais disponível para uso rápido.');
   session.revision += 1;
   await interaction.deferUpdate();
   try {
-    const draft = wizard.createDraft({
-      creatorId: session.creatorId, contentType: session.contentType, title: config.title,
-      location: config.location, description: config.description,
-      composition: roles.map((role) => config[`${role}_slots`]).join(','),
-      template: config
-    }, { scheduleLater: true });
-    const forum = await interaction.guild.channels.fetch(draft.buildsChannelId);
-    if (!groupWizard.isBuildForum(forum) || forum.guildId !== session.guildId) {
-      throw new Error('O fórum da configuração não está disponível neste servidor.');
-    }
-    draft.rulesSnapshot = await compositionRules.loadSnapshot(draft.contentType);
-    if (draft.compositionMode === 'predefined' && compositionRules.validateSlots(draft.slotDefinitions, draft.rulesSnapshot).length) {
-      throw new Error('A composição salva precisa ser revisada para atender às regras atuais.');
-    }
-    session.draft = draft;
-    session.previousTime = parseAlbionEventTime(config.scheduled_time);
+    await prepareConfiguration(interaction, session, config);
+    if (template?.favorite_time_utc) session.approvedTemplate = template;
     return interaction.editReply(dayPayload(session));
   } catch (error) {
     if (error.code || error.name !== 'Error') console.error('[EVENTO] Configuração rápida não disponível:', error);
@@ -195,22 +224,101 @@ async function selectConfiguration(interaction, session, action) {
   }
 }
 
-async function confirm(interaction, session, existing, id) {
+async function prepareConfiguration(interaction, session, config) {
+  const draft = wizard.createDraft({
+    creatorId: session.creatorId, contentType: config.content_type, title: config.title,
+    location: config.location, description: config.description,
+    composition: roles.map((role) => config[`${role}_slots`]).join(','),
+    template: config
+  }, { scheduleLater: true });
+  const forum = await interaction.guild.channels.fetch(draft.buildsChannelId);
+  if (!groupWizard.isBuildForum(forum) || forum.guildId !== session.guildId) {
+    throw new Error('O fórum da configuração não está disponível neste servidor.');
+  }
+  draft.rulesSnapshot = await compositionRules.loadSnapshot(draft.contentType);
+  if (draft.compositionMode === 'predefined' && compositionRules.validateSlots(draft.slotDefinitions, draft.rulesSnapshot).length) {
+    throw new Error('A composição salva precisa ser revisada para atender às regras atuais.');
+  }
+  session.draft = draft;
+  session.contentType = config.content_type;
+  session.previousTime = parseAlbionEventTime(config.scheduled_time);
+}
+
+function favoriteRows(session) {
+  const favorites = session.favoriteIds.map((id) => repo.getSavedEventTemplate(session.creatorId, id))
+    .filter((template) => template?.favorite_time_utc);
+  return [
+    ...(favorites.length > 1 || (favorites.length && !session.favorite) ? [row(...favorites.map((favorite) => (
+      button(`favorite_${favorite.id}`, session, favorite.name).setDisabled(favorite.id === session.favorite?.id)
+    )))] : []),
+    row(button('type_menu', session, 'Fluxo completo'), managementButton())
+  ];
+}
+
+async function showFavorite(interaction, session, templateId) {
+  session.previewed = false;
+  session.favorite = null;
+  session.approvedTemplate = null;
+  session.requestId = null;
+  const template = repo.getSavedEventTemplate(session.creatorId, templateId);
+  const config = repo.parseSavedEventTemplate(template);
+  if (template?.favorite_time_utc && canUseExpress(template, config)) {
+    try {
+      await prepareConfiguration(interaction, session, config);
+      const now = new Date();
+      const { today, tomorrow } = calendarDates(now);
+      const time = template.favorite_time_utc;
+      const date = parseAlbionEventTime(`${today} ${time} UTC`) > now ? today : tomorrow;
+      session.favorite = template;
+      session.approvedTemplate = template;
+      setSchedule(session, date, time, now);
+      return interaction.editReply(previewPayload(session));
+    } catch (error) {
+      if (error.code || error.name !== 'Error') console.error('[EVENTO] Modelo favorito indisponível:', error);
+    }
+  }
+  session.favorite = null;
+  return interaction.editReply({
+    content: 'O modelo favorito precisa ser revisado. Escolha outro favorito ou abra o fluxo completo.',
+    embeds: [],
+    components: favoriteRows(session)
+  });
+}
+
+function setSchedule(session, date, time, now) {
+  const scheduledTime = normalizeSchedule(date, time, now);
+  session.draft.scheduledTime = scheduledTime;
+  if (session.approvedTemplate) {
+    const key = JSON.stringify([session.guildId, session.creatorId, session.approvedTemplate.id, scheduledTime]);
+    session.requestId = `fav-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
+  }
+  session.previewed = true;
+}
+
+async function confirm(interaction, session, existing, requestId) {
   if (!existing && parseAlbionEventTime(session.draft.scheduledTime) <= new Date()) {
     return reply(interaction, 'O horário escolhido já passou. Altere a data ou o horário na prévia.');
+  }
+  if (!existing && session.approvedTemplate) {
+    const approved = session.approvedTemplate;
+    const latest = repo.getSavedEventTemplate(session.creatorId, approved.id);
+    if (!latest || latest.config_json !== approved.config_json || latest.name !== approved.name
+      || latest.favorite_time_utc !== approved.favorite_time_utc) {
+      return reply(interaction, 'O modelo favorito mudou. Abra novamente o painel para revisar a configuração atual.');
+    }
   }
   if (!existing) session.publishing = true;
   try {
     await interaction.deferUpdate();
     const event = existing
       ? await events.recoverQuickEventPublication(interaction, existing)
-      : await events.createVisualEventFromDraft(interaction, session.draft, id);
-    if (session) sessions.delete(id);
+      : await events.createVisualEventFromDraft(interaction, session.draft, requestId);
+    if (session) sessions.delete(session.id);
     if (!event.message_id) {
       return interaction.editReply({
         content: `A publicação de **${event.event_code}** ainda não foi confirmada pelo Discord. Verifique o status antes de criar outro evento.`,
         embeds: [],
-        components: [row(button('confirm', { id, revision: 0 }, 'Verificar publicação'))]
+        components: [row(button('confirm', { id: requestId, revision: 0 }, 'Verificar publicação'))]
       });
     }
     return interaction.editReply({
@@ -227,10 +335,11 @@ async function handle(interaction, openAdvancedEventType) {
   if (!interaction.guildId || !can(interaction.member, 'createEvent')) {
     return reply(interaction, 'Você não tem permissão para criar eventos.');
   }
-  const [, action, id, revision] = interaction.customId.split(':');
+  const [, action, id, revision, expressRequestId] = interaction.customId.split(':');
+  const requestId = expressRequestId || id;
   if (action === 'confirm') {
-    const existing = repo.getEventCreationRequest(id, interaction.user.id, interaction.guildId);
-    if (existing) return confirm(interaction, null, existing, id);
+    const existing = repo.getEventCreationRequest(requestId, interaction.user.id, interaction.guildId);
+    if (existing) return confirm(interaction, null, existing, requestId);
   }
   const session = sessions.get(id);
   if (!session || session.creatorId !== interaction.user.id || session.guildId !== interaction.guildId) {
@@ -238,12 +347,30 @@ async function handle(interaction, openAdvancedEventType) {
   }
   if (session.publishing) return reply(interaction, 'Aguarde a confirmação do Discord.');
   if (String(session.revision) !== revision) return reply(interaction, 'Use a versão mais recente da prévia.');
+  if (action === 'type_menu' && session.favoriteIds) {
+    sessions.delete(id);
+    return interaction.update(typeMenuPayload());
+  }
+  if (action.startsWith('favorite_') && session.favoriteIds?.includes(Number(action.slice(9)))) {
+    session.revision += 1;
+    await interaction.deferUpdate();
+    return showFavorite(interaction, session, Number(action.slice(9)));
+  }
   if (action === 'advanced') {
     sessions.delete(id);
     return openAdvancedEventType(interaction, session.contentType);
   }
   if (action === 'repeat' || action === 'saved') return selectConfiguration(interaction, session, action);
   if (!session.draft) return reply(interaction, 'Escolha uma configuração de evento primeiro.');
+  if (session.favorite && ['shortcut_today', 'shortcut_tomorrow'].includes(action)) {
+    try {
+      setSchedule(session, session.expressDates[action.slice(9)], session.favorite.favorite_time_utc);
+    } catch (error) {
+      return reply(interaction, error.message);
+    }
+    session.revision += 1;
+    return interaction.update(previewPayload(session));
+  }
   if (['today', 'tomorrow', 'other'].includes(action)) return interaction.showModal(timeModal(session, action));
   if (action === 'date') {
     session.previewed = false;
@@ -254,15 +381,16 @@ async function handle(interaction, openAdvancedEventType) {
     const date = session.dates[action.slice(5)] ?? interaction.fields.getTextInputValue('date');
     const time = interaction.fields.getTextInputValue('time').trim();
     try {
-      session.draft.scheduledTime = normalizeSchedule(date.trim(), time);
+      setSchedule(session, date.trim(), time);
     } catch (error) {
       return reply(interaction, error.message);
     }
-    session.previewed = true;
     session.revision += 1;
     return interaction.update(previewPayload(session));
   }
-  if (action === 'confirm' && session.previewed) return confirm(interaction, session, null, id);
+  if (action === 'confirm' && session.previewed && requestId === (session.requestId || id)) {
+    return confirm(interaction, session, null, requestId);
+  }
 }
 
-module.exports = { startPayload, handle, normalizeSchedule };
+module.exports = { startPayload, openPanel, handle, normalizeSchedule };

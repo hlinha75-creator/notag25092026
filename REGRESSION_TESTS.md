@@ -46,3 +46,10 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - O transporte simulado perde a resposta e volta a exibir a mensagem após descartar a memória do assistente. O teste comprova um único envio, registro e log de criação, com retomada pelo SQLite. Outro cenário força duas confirmações concorrentes antes que o Discord responda.
 - No fluxo anterior, o assistente impedia repetição apenas no armazenamento em memória. O serviço de publicação inseria a linha antes do envio e uma nova chamada com os mesmos dados podia inserir outra linha. A migração 94 grava o vínculo do rascunho com o evento na mesma transação da composição. O fluxo mantém essa chave em caso de falha e usa o nonce do Discord para as retentativas do transporte.
 - Uma confirmação sem resposta pode permanecer em verificação quando a mensagem está ausente ou fora das 100 mais recentes do canal. Confirme seu estado no canal antes de começar outro rascunho para a mesma ocorrência.
+
+## Eventos V2 · Incremento 2
+
+- O roteiro em `test/quickEvent.test.js` abre o painel pelo roteador real com relógio simulado. Confere a prévia no primeiro clique, os atalhos de hoje e amanhã, a troca de favorito, a confirmação antiga e o acesso ao fluxo completo.
+- Duas aberturas do painel e a seleção do mesmo favorito pelo fluxo manual emitem a mesma chave de ocorrência para o mesmo usuário, servidor, modelo e horário UTC. O teste verifica um envio, um cargo, um evento e um log de auditoria.
+- O modelo é salvo, editado e duplicado usando a mesma tabela no Discord e no site. Um teste HTTP verifica propriedade, CSRF, rejeição de hora inválida, colisão de nome e retirada do favorito sem publicar a prévia aberta anteriormente.
+- A migração 95 acrescenta uma coluna opcional. A migração 94 permanece intacta. O painel usa até três favoritos compatíveis. A seleção automática prefere o mais recentemente atualizado e usa amanhã se o horário de hoje já passou.

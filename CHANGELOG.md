@@ -1,5 +1,11 @@
 # Changelog
 
+## Eventos V2 · Incremento 2
+
+- O painel privado abre na prévia do favorito atualizado mais recentemente. Hoje e amanhã usam a hora favorita do modelo, e a publicação exige confirmação explícita.
+- Discord e site usam os mesmos modelos para editar nome, título, local, requisitos e hora favorita, e para duplicar configurações completas. A composição continua no assistente completo.
+- A migração 95 adiciona a hora favorita à tabela de modelos. Cada ocorrência de um favorito usa a chave durável de publicação do incremento 1, mesmo quando o painel é aberto mais de uma vez.
+
 ## Eventos V2 · Incremento 1
 
 - Eventos com composição visual compatível podem repetir a última configuração ou usar uma configuração salva. O fluxo rápido abre a data em UTC, sugere a hora e apresenta uma prévia privada com horário local do Discord antes da confirmação.

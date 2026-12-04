@@ -444,10 +444,25 @@ function normalizeSavedConfiguration(saved) {
   };
 }
 
-function renderSavedConfigurations() {
+function selectedModel() {
+  const value = document.querySelector('#saved-configurations').value;
+  return state.savedConfigurations.find((item) => String(item.id) === value);
+}
+
+function updateModelControls() {
+  const disabled = !selectedModel();
+  for (const action of ['edit', 'duplicate', 'delete']) {
+    document.querySelector(`#${action}-configuration`).disabled = disabled;
+  }
+}
+
+function renderSavedConfigurations(selectedId = '') {
   const select = document.querySelector('#saved-configurations');
-  select.innerHTML = '<option value="">Configurações salvas</option>' + state.savedConfigurations.map((saved) => `<option value="${saved.id}">${escapeHtml(saved.name)} · ${escapeHtml(saved.contentType)}</option>`).join('');
-  document.querySelector('#delete-configuration').disabled = !select.value;
+  select.innerHTML = '<option value="">Modelos salvos</option>' + state.savedConfigurations.map((saved) => (
+    `<option value="${saved.id}">${saved.favoriteTime ? '★ ' : ''}${escapeHtml(saved.name)} · ${escapeHtml(saved.contentType)}</option>`
+  )).join('');
+  select.value = String(selectedId);
+  updateModelControls();
 }
 
 async function configurationAction(action, values) {
@@ -456,6 +471,29 @@ async function configurationAction(action, values) {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Não foi possível atualizar a configuração.');
   return data.result;
+}
+
+function storeModel(model) {
+  state.savedConfigurations = [model, ...state.savedConfigurations.filter((item) => item.id !== model.id)];
+  renderSavedConfigurations(model.id);
+}
+
+function openModelEditor(duplicate) {
+  const model = selectedModel();
+  if (!model) return;
+  const editor = document.querySelector('#model-editor');
+  const favorite = editor.elements.favoriteTime;
+  editor.dataset.templateId = model.id;
+  editor.dataset.action = duplicate ? 'duplicate_config' : 'update_config';
+  editor.elements.name.value = duplicate ? `${model.name.slice(0, 72)} cópia` : model.name;
+  for (const field of ['title', 'location', 'description']) editor.elements[field].value = model[field] || '';
+  favorite.disabled = !model.expressCompatible;
+  favorite.value = duplicate ? '' : model.favoriteTime || '';
+  document.querySelector('#model-favorite-field').hidden = favorite.disabled;
+  document.querySelector('#model-dialog-title').textContent = duplicate ? 'Duplicar modelo' : 'Editar modelo';
+  document.querySelector('#model-submit').textContent = duplicate ? 'Criar cópia' : 'Salvar alterações';
+  document.querySelector('#model-edit-error').hidden = true;
+  document.querySelector('#model-dialog').showModal();
 }
 
 function setSchedule(value) {
@@ -539,9 +577,9 @@ document.querySelectorAll('[data-go-step]').forEach((button) => button.addEventL
 document.querySelector('#previous-step').addEventListener('click', () => goToStep(state.step - 1));
 document.querySelector('#next-step').addEventListener('click', () => goToStep(state.step + 1));
 document.querySelector('#load-last').addEventListener('click', () => { applyConfiguration(state.lastConfiguration); toast('Última configuração carregada. Ajuste o que precisar.'); });
-document.querySelector('#saved-configurations').addEventListener('change', (event) => {
-  const saved = state.savedConfigurations.find((item) => String(item.id) === event.target.value);
-  document.querySelector('#delete-configuration').disabled = !saved;
+document.querySelector('#saved-configurations').addEventListener('change', () => {
+  const saved = selectedModel();
+  updateModelControls();
   if (saved) { applyConfiguration(normalizeSavedConfiguration(saved)); toast(`Configuração ${saved.name} carregada.`); }
 });
 document.querySelector('#save-configuration').addEventListener('click', async () => {
@@ -549,10 +587,33 @@ document.querySelector('#save-configuration').addEventListener('click', async ()
   if (!name) return;
   try {
     const saved = await configurationAction('save_config', { eventId: state.lastPublishedEventId, name });
-    state.savedConfigurations = state.savedConfigurations.filter((item) => item.id !== saved.id);
-    state.savedConfigurations.unshift({ id: saved.id, name: saved.name, contentType: saved.content_type, configuration: JSON.parse(saved.config_json) });
-    renderSavedConfigurations(); toast('Configuração salva para usar depois.');
+    storeModel(saved);
+    toast('Modelo salvo para usar depois.');
   } catch (error) { showError(error.message); }
+});
+document.querySelector('#edit-configuration').addEventListener('click', () => openModelEditor(false));
+document.querySelector('#duplicate-configuration').addEventListener('click', () => openModelEditor(true));
+document.querySelector('#model-cancel').addEventListener('click', () => document.querySelector('#model-dialog').close());
+document.querySelector('#model-editor').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const editor = event.currentTarget;
+  const submit = document.querySelector('#model-submit');
+  const errorBox = document.querySelector('#model-edit-error');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  errorBox.hidden = true;
+  try {
+    const fields = Object.fromEntries(new FormData(editor));
+    const model = await configurationAction(editor.dataset.action, { ...fields, templateId: editor.dataset.templateId });
+    storeModel(model);
+    document.querySelector('#model-dialog').close();
+    toast(editor.dataset.action === 'duplicate_config' ? 'Cópia do modelo criada.' : 'Modelo atualizado.');
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
 });
 document.querySelector('#delete-configuration').addEventListener('click', async () => {
   const select = document.querySelector('#saved-configurations');

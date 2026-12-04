@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Criar evento visual — Notag</title>
-  <link rel="stylesheet" href="/assets/pingcontent.css?v=20260827-1">
-  <script src="/assets/pingcontent.js?v=20260827-2" defer></script>
+  <link rel="stylesheet" href="/assets/pingcontent.css?v=20261204-1">
+  <script src="/assets/pingcontent.js?v=20261204-1" defer></script>
 </head>
 <body class="pc-body">
   <header class="pc-header">
@@ -17,8 +17,32 @@
   <main class="pc-shell">
     <section class="pc-hero">
       <div><span class="pc-eyebrow">PING CONTENT</span><h1>Monte a composição vendo cada arma</h1><p>Defina o evento, escolha as armas por vaga e confira a publicação antes de enviar ao Discord.</p></div>
-      <div class="pc-header-actions"><button class="pc-button pc-button-soft" id="load-last" type="button" hidden>Usar último evento</button><select id="saved-configurations" aria-label="Configurações salvas"><option value="">Configurações salvas</option></select><button class="pc-button pc-button-soft" id="save-configuration" type="button" hidden>Salvar configuração</button><button class="pc-button pc-button-soft" id="delete-configuration" type="button">Excluir configuração</button></div>
+      <div class="pc-header-actions pc-model-actions">
+        <button class="pc-button pc-button-soft" id="load-last" type="button" hidden>Usar último evento</button>
+        <select id="saved-configurations" aria-label="Modelos salvos"><option value="">Modelos salvos</option></select>
+        <button class="pc-button pc-button-soft" id="save-configuration" type="button" hidden>Salvar modelo</button>
+        <button class="pc-button pc-button-soft" id="edit-configuration" type="button" disabled>Editar</button>
+        <button class="pc-button pc-button-soft" id="duplicate-configuration" type="button" disabled>Duplicar</button>
+        <button class="pc-button pc-button-soft" id="delete-configuration" type="button" disabled>Excluir</button>
+      </div>
     </section>
+    <dialog class="pc-model-dialog" id="model-dialog" aria-labelledby="model-dialog-title">
+      <form id="model-editor">
+        <h2 id="model-dialog-title">Editar modelo</h2>
+        <label class="pc-field"><span>Nome do modelo</span><input name="name" maxlength="80" required></label>
+        <label class="pc-field"><span>Título do evento</span><input name="title" maxlength="100" required></label>
+        <label class="pc-field"><span>Local</span><input name="location" maxlength="100"></label>
+        <label class="pc-field"><span>Descrição e requisitos</span><textarea name="description" maxlength="1000" rows="3"></textarea></label>
+        <label class="pc-field" id="model-favorite-field"><span>Hora favorita (UTC)</span><input name="favoriteTime" type="time">
+          <small>Preencha para mostrar no painel do Discord. Deixe vazio para retirar dos favoritos.</small>
+        </label>
+        <p id="model-edit-error" role="alert" hidden></p>
+        <div class="pc-model-actions">
+          <button class="pc-button pc-button-soft" type="button" id="model-cancel">Cancelar</button>
+          <button class="pc-button pc-button-primary" type="submit" id="model-submit">Salvar alterações</button>
+        </div>
+      </form>
+    </dialog>
 
     <nav class="pc-stepper" aria-label="Etapas do criador">
       <button class="pc-step active" type="button" data-go-step="1"><b>1</b><span>Informações<small>Quando e onde</small></span></button>

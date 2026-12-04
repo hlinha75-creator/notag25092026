@@ -113,5 +113,12 @@ module.exports = [
         );
       `);
     }
+  },
+  {
+    version: 95,
+    name: 'event_template_favorite_time',
+    up(db) {
+      db.exec('ALTER TABLE event_templates ADD COLUMN favorite_time_utc TEXT');
+    }
   }
 ];

@@ -153,7 +153,7 @@ function getEventConfiguration(creatorId, kind, eventId) {
 function saveEventConfiguration({ creatorId, eventId, kind, contentType, name }) {
   const configuration = getEventConfiguration(creatorId, kind, eventId);
   if (!configuration) throw new Error('O evento não está disponível para salvar como configuração.');
-  const cleanName = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const cleanName = normalizeEventTemplateName(name);
   if (!cleanName) throw new Error('Informe um nome para a configuração.');
   const payload = JSON.stringify(configuration);
   getDatabase().prepare(`
@@ -178,6 +178,8 @@ function saveEventConfiguration({ creatorId, eventId, kind, contentType, name })
       content_type = excluded.content_type,
       source_event_id = excluded.source_event_id,
       config_json = excluded.config_json,
+      favorite_time_utc = CASE WHEN event_templates.kind = excluded.kind AND event_templates.content_type = excluded.content_type
+        THEN event_templates.favorite_time_utc ELSE NULL END,
       updated_at = CURRENT_TIMESTAMP
   `).run({
     creatorId: String(creatorId),
@@ -216,14 +218,64 @@ function listAllSavedEventConfigurations(creatorId, limit = 100) {
   `).all(String(creatorId), Math.max(1, Math.min(100, Number(limit) || 100)));
 }
 
-function getSavedEventConfiguration(creatorId, templateId) {
-  const row = getDatabase().prepare('SELECT * FROM event_templates WHERE id = ? AND creator_id = ?').get(Number(templateId), String(creatorId));
+function listFavoriteEventTemplates(creatorId) {
+  return getDatabase().prepare(`
+    SELECT * FROM event_templates WHERE creator_id = ? AND favorite_time_utc IS NOT NULL
+    ORDER BY updated_at DESC, id DESC
+  `).all(String(creatorId));
+}
+
+function getSavedEventTemplate(creatorId, templateId) {
+  return getDatabase().prepare('SELECT * FROM event_templates WHERE id = ? AND creator_id = ?').get(Number(templateId), String(creatorId));
+}
+
+function parseSavedEventTemplate(row) {
   if (!row) return null;
   try {
     return { ...JSON.parse(row.config_json || '{}'), template_id: row.id, template_name: row.name };
   } catch {
     return null;
   }
+}
+
+function getSavedEventConfiguration(creatorId, templateId) {
+  return parseSavedEventTemplate(getSavedEventTemplate(creatorId, templateId));
+}
+
+function normalizeEventTemplateName(name) {
+  return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function writeSavedEventTemplate(row, changes, duplicate) {
+  return transaction(() => {
+    const db = getDatabase();
+    const fields = { ...row, ...changes };
+    const conflict = db.prepare('SELECT id FROM event_templates WHERE creator_id = ? AND name = ?').get(row.creator_id, fields.name);
+    if (conflict && (duplicate || conflict.id !== row.id)) {
+      const error = new Error('Já existe um modelo com esse nome.');
+      error.statusCode = 409;
+      throw error;
+    }
+    if (duplicate) {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO event_templates (
+          creator_id, name, title, location, requirements, composition, tank_slots, healer_slots,
+          support_slots, dps_slots, kind, content_type, source_event_id, config_json, favorite_time_utc
+        ) VALUES (
+          @creator_id, @name, @title, @location, @requirements, @composition, @tank_slots, @healer_slots,
+          @support_slots, @dps_slots, @kind, @content_type, @source_event_id, @config_json, @favorite_time_utc
+        )
+      `).run(fields);
+      return getSavedEventTemplate(row.creator_id, lastInsertRowid);
+    }
+    db.prepare(`
+      UPDATE event_templates SET name = @name, title = @title, location = @location,
+        requirements = @requirements, config_json = @config_json, favorite_time_utc = @favorite_time_utc,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = @id AND creator_id = @creator_id
+    `).run(fields);
+    return getSavedEventTemplate(row.creator_id, row.id);
+  })();
 }
 
 function deleteSavedEventConfiguration(creatorId, templateId) {
@@ -1056,6 +1108,11 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  getSavedEventTemplate,
+  listFavoriteEventTemplates,
+  normalizeEventTemplateName,
+  parseSavedEventTemplate,
+  writeSavedEventTemplate,
   recentVisualConfigurations,
   getEventCreationRequest,
   recordEventCreationRequest,
