@@ -1,128 +1,126 @@
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const Database = require('better-sqlite3');
 const env = require('../config/env');
+const { filesIn, planBackupRetention, requireBackupCapacity } = require('./backupRetention');
 
-function timestamp() {
-  return new Date().toISOString().replace(/[:.]/g, '-');
+function codec(operation, input, output) {
+  const args = [path.join(__dirname, 'backupCodec.js'), operation, input];
+  if (output) args.push(output);
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', windowsHide: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Falha no backup (${operation}): ${result.stderr.trim() || result.signal}`);
+  return result.stdout.trim();
 }
 
-const MANAGED_BACKUP_PATTERN = /^notag-\d{4}-\d{2}-\d{2}T[0-9TZ-]+-[a-z0-9_-]+\.sqlite$/i;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function listManagedBackups(backupDir) {
-  if (!fs.existsSync(backupDir)) return [];
-  const resolvedDir = path.resolve(backupDir);
-  return fs.readdirSync(resolvedDir)
-    .filter((name) => MANAGED_BACKUP_PATTERN.test(name))
-    .map((name) => {
-      const filePath = path.resolve(resolvedDir, name);
-      if (path.dirname(filePath) !== resolvedDir) return null;
-      const stat = fs.lstatSync(filePath);
-      if (!stat.isFile() || stat.isSymbolicLink()) return null;
-      return { name, path: filePath, modifiedAt: stat.mtime, backupAt: backupDateFromName(name) || stat.mtime };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.backupAt.getTime() - a.backupAt.getTime());
+function materializeBackup(backupPath, outputPath) {
+  if (backupPath.endsWith('.gz')) codec('unpack', backupPath, outputPath);
+  else fs.copyFileSync(backupPath, outputPath, fs.constants.COPYFILE_EXCL);
 }
 
-function backupDateFromName(name) {
-  const match = String(name).match(/^notag-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-/i);
-  if (!match) return null;
-  const [, year, month, day, hour, minute, second, millisecond] = match;
-  const value = new Date(Date.UTC(
-    Number(year), Number(month) - 1, Number(day), Number(hour),
-    Number(minute), Number(second), Number(millisecond)
-  ));
-  return Number.isNaN(value.getTime()) ? null : value;
-}
-
-function pruneBackups(backupDir, options = {}) {
-  const recentDays = Math.max(1, Number(options.recentDays || 7));
-  const maxCount = Math.max(1, Number(options.maxCount || 30));
-  const now = options.now instanceof Date ? options.now : new Date();
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const cutoff = today - ((recentDays - 1) * DAY_MS);
-  const files = listManagedBackups(backupDir);
-  const eligible = files.filter(file => file.backupAt <= now);
-  const recent = options.keepDailyDays ? eligible : eligible.filter(file => file.backupAt.getTime() >= cutoff);
-  const keep = new Set(recent.slice(0, maxCount).map((file) => file.path));
-  if (files[0]) keep.add(files[0].path);
-
-  if (options.keepDailyDays) {
-    const dailyCutoff = today - ((options.keepDailyDays - 1) * DAY_MS);
-    const days = new Set();
-    for (const file of eligible) {
-      if (file.backupAt.getTime() < dailyCutoff) break;
-      const day = file.backupAt.toISOString().slice(0, 10);
-      if (!days.has(day)) keep.add(file.path);
-      days.add(day);
+function verifySnapshot(filePath, check = 'integrity_check') {
+  const db = new Database(filePath, { readonly: true, fileMustExist: true });
+  try {
+    const result = db.pragma(check);
+    if (result.length !== 1 || Object.values(result[0])[0] !== 'ok') {
+      throw new Error(`SQLite falhou no ${check}.`);
     }
-  }
-
-  const removed = [];
-  const archived = [];
-  const archiveDir = options.archiveDir ? path.resolve(options.archiveDir) : null;
-  if (archiveDir) fs.mkdirSync(archiveDir, { recursive: true });
-  for (const file of files) {
-    if (keep.has(file.path)) continue;
-    if (archiveDir) {
-      const destination = path.join(archiveDir, file.name);
-      if (fs.existsSync(destination)) continue;
-      fs.renameSync(file.path, destination);
-      archived.push(destination);
-    } else {
-      fs.rmSync(file.path);
-      removed.push(file.path);
+    if (check === 'integrity_check' && db.pragma('foreign_key_check').length) {
+      throw new Error('SQLite falhou no foreign_key_check.');
     }
+  } finally {
+    db.close();
   }
+}
 
-  return { total: files.length, kept: files.length - removed.length - archived.length, removed, archived };
+function withBackupLock(backupDir, callback) {
+  fs.mkdirSync(backupDir, { recursive: true });
+  const lock = path.join(backupDir, '.retention-lock');
+  fs.mkdirSync(lock);
+  try {
+    return callback();
+  } finally {
+    fs.rmdirSync(lock);
+  }
 }
 
 function backupDatabase(reason = 'manual') {
   const databasePath = path.resolve(env.databasePath);
-  if (!fs.existsSync(databasePath)) {
-    return null;
-  }
+  if (!fs.existsSync(databasePath)) return null;
 
   const backupDir = path.join(path.dirname(databasePath), 'backups');
+  const compact = env.nodeEnv === 'production';
   fs.mkdirSync(backupDir, { recursive: true });
+  const create = () => {
+    if (compact) requireBackupCapacity(backupDir, 1);
+    const tempDir = fs.mkdtempSync(path.join(backupDir, '.pending-'));
+    try {
+      const raw = path.join(tempDir, 'snapshot.sqlite');
+      const source = new Database(databasePath, { readonly: true, fileMustExist: true });
+      try {
+        source.prepare('VACUUM INTO ?').run(raw);
+      } finally {
+        source.close();
+      }
 
-  const safeReason = reason.replace(/[^a-z0-9_-]/gi, '_').slice(0, 50);
-  const backupPath = path.join(backupDir, `notag-${timestamp()}-${safeReason}.sqlite`);
-  const source = new Database(databasePath, { readonly: true, fileMustExist: true });
-  try {
-    const escapedBackupPath = backupPath.replace(/'/g, "''");
-    source.exec(`VACUUM INTO '${escapedBackupPath}'`);
-  } finally {
-    source.close();
-  }
-  try {
-    const archiveDir = env.nodeEnv === 'development'
-      ? (process.env.BACKUP_ARCHIVE_DIR || path.join(os.homedir(), 'Desktop', 'NOTAG-backups-antigos'))
-      : null;
-    pruneBackups(backupDir, { archiveDir, keepDailyDays: env.nodeEnv === 'production' ? 30 : 0 });
-  } catch (error) {
-    console.warn(`[BACKUP] Cópia criada, mas a retenção falhou: ${error.message}`);
+      let candidate = raw;
+      if (compact) {
+        verifySnapshot(raw, 'quick_check');
+        candidate = raw + '.gz';
+        const rawHash = codec('pack', raw, candidate);
+        if (rawHash !== codec('verify', candidate)) {
+          throw new Error('Cópia compactada diverge do snapshot SQLite.');
+        }
+        requireBackupCapacity(backupDir, fs.statSync(candidate).size);
+      }
+
+      const fd = fs.openSync(candidate, 'r+');
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      const safeReason = reason.replace(/[^a-z0-9_-]/gi, '_').slice(0, 50) || 'manual';
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const prefix = path.join(backupDir, `notag-${stamp}-${safeReason}`);
+      const extension = compact ? '.sqlite.gz' : '.sqlite';
+      let backupPath = prefix + extension;
+      try {
+        fs.linkSync(candidate, backupPath);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        backupPath = `${prefix}_${randomUUID()}${extension}`;
+        fs.linkSync(candidate, backupPath);
+      }
+      return backupPath;
+    } finally {
+      for (const file of fs.readdirSync(tempDir)) fs.unlinkSync(path.join(tempDir, file));
+      fs.rmdirSync(tempDir);
+    }
+  };
+
+  if (!compact) return create();
+  const backupPath = withBackupLock(backupDir, create);
+  const plan = planBackupRetention(backupDir);
+  if (plan.nearLimit || plan.archivePending.length) {
+    console.warn(JSON.stringify({
+      event: 'sqlite_backup_retention',
+      usedBytes: plan.bytes,
+      maxBytes: plan.maxBytes,
+      pendingArchive: plan.archivePending.length
+    }));
   }
   return backupPath;
 }
 
 function latestBackupFile() {
-  const databasePath = path.resolve(env.databasePath);
-  const backupDir = path.join(path.dirname(databasePath), 'backups');
-  if (!fs.existsSync(backupDir)) return null;
-  const files = fs.readdirSync(backupDir)
-    .filter((name) => name.endsWith('.sqlite'))
-    .map((name) => {
-      const fullPath = path.join(backupDir, name);
-      const stat = fs.statSync(fullPath);
-      return { name, path: fullPath, size: stat.size, modifiedAt: stat.mtime };
-    })
-    .sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
-  return files[0] || null;
+  const backupDir = path.join(path.dirname(path.resolve(env.databasePath)), 'backups');
+  return filesIn(backupDir).filter(file => /\.sqlite(?:\.gz)?$/i.test(file.name))
+    .sort((a, b) => b.modifiedAt - a.modifiedAt || b.name.localeCompare(a.name))[0] || null;
 }
 
 function testLatestBackupRestore() {
@@ -130,7 +128,7 @@ function testLatestBackupRestore() {
   if (!latest) {
     return {
       ok: false,
-      message: 'Nenhum backup .sqlite encontrado.',
+      message: 'Nenhum backup SQLite encontrado.',
       latest: null,
       checks: []
     };
@@ -141,10 +139,10 @@ function testLatestBackupRestore() {
   let db = null;
 
   try {
-    fs.copyFileSync(latest.path, tempPath);
+    materializeBackup(latest.path, tempPath);
+    verifySnapshot(tempPath);
     db = new Database(tempPath, { readonly: true, fileMustExist: true });
-    const integrity = db.pragma('integrity_check', { simple: true });
-    checks.push({ name: 'integrity_check', ok: integrity === 'ok', value: String(integrity) });
+    checks.push({ name: 'integrity_check', ok: true, value: 'ok' });
     for (const table of ['users', 'balances', 'balance_transactions', 'events', 'event_participants']) {
       checks.push(tableCountCheck(db, table));
     }
@@ -179,6 +177,9 @@ function tableCountCheck(db, tableName) {
 module.exports = {
   backupDatabase,
   latestBackupFile,
-  pruneBackups,
+  materializeBackup,
+  verifySnapshot,
+  withBackupLock,
+  hashBackup: (filePath) => codec('hash', filePath),
   testLatestBackupRestore
 };

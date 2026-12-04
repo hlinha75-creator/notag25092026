@@ -20,6 +20,7 @@
     "import:members": "node --no-warnings scripts/importMemberSnapshot.js",
     "import:albion": "node --no-warnings scripts/importAlbionOperationalData.js",
     "import:fame": "node --no-warnings scripts/importAlbionCategory.js",
+    "backup:plan": "node scripts/planBackupRetention.js",
     "backup:db": "node --no-warnings scripts/backupDatabase.js",
     "backup:prepare-download": "node --no-warnings scripts/prepareManualBackup.js",
     "repair:withdraw-overdrafts": "node --no-warnings scripts/repairWithdrawOverdrafts.js",

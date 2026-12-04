@@ -1,5 +1,10 @@
 # Changelog
 
+## Candidata de retenção SQLite
+
+- Compacta e verifica novos snapshots de produção. A retenção planeja arquivamento sem excluir cópias e alerta por quantidade e orçamento de armazenamento.
+- A recuperação aceita o formato bruto legado e gzip. A política não acrescenta migrações.
+
 ## Eventos V2 · Incremento 4
 
 - Discord e site permitem programar séries com modelos compartilhados, múltiplos dias e horários UTC, prévia e confirmação explícita.
