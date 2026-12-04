@@ -17,10 +17,10 @@ const roleLabels = {
 const fieldsPerPage = 5;
 const maxSlots = 40;
 
-function createDraft({ creatorId, title, scheduledTime, location, timeRange, day, description, composition, contentType = 'cta', template = null }) {
+function createDraft({ creatorId, title, scheduledTime, location, timeRange, day, description, composition, contentType = 'cta', template = null }, { scheduleLater = false } = {}) {
   const slots = parseComposition(composition);
   const id = randomUUID().replaceAll('-', '').slice(0, 12);
-  const normalizedScheduledTime = normalizeCtaDateTime(scheduledTime || `${day || ''} ${timeRange || ''}`);
+  const normalizedScheduledTime = scheduleLater ? null : normalizeCtaDateTime(scheduledTime || `${day || ''} ${timeRange || ''}`);
   const draft = {
     id,
     creatorId,
@@ -28,8 +28,8 @@ function createDraft({ creatorId, title, scheduledTime, location, timeRange, day
     title: clean(title, 100),
     scheduledTime: normalizedScheduledTime,
     location: clean(location, 100),
-    timeRange: normalizedScheduledTime.split(' ').slice(-2).join(' '),
-    day: normalizedScheduledTime.split(' ')[0],
+    timeRange: normalizedScheduledTime?.split(' ').slice(-2).join(' '),
+    day: normalizedScheduledTime?.split(' ')[0],
     description: clean(description, 1000),
     compositionMode: weaponSelectionModes.normalize(template?.compositionMode ?? template?.composition_mode ?? 'predefined'),
     rulesSnapshot: compositionRules.snapshot(contentType),
@@ -51,7 +51,7 @@ function createDraft({ creatorId, title, scheduledTime, location, timeRange, day
   const eventLabel = contentType === 'cta' ? 'CTA' : eventTypes.eventTypeLabel(contentType);
   if (!draft.title) throw new Error(`Informe o titulo da ${eventLabel}.`);
   if (!draft.location) throw new Error(`Informe o local da ${eventLabel}. Ex: Portal de Bridgewatch.`);
-  drafts.set(id, draft);
+  if (!scheduleLater) drafts.set(id, draft);
   return draft;
 }
 

@@ -173,21 +173,21 @@ function nextPayload(draft) {
   };
 }
 
-function reviewPayload(draft) {
+function reviewEmbed(draft, { schedule = draft.scheduledTime, linkBuilds = true } = {}) {
   assertVisualDraft(draft);
   const eventLabel = eventTypes.eventTypeLabel(draft.contentType);
   const lines = draft.slotDefinitions.map((slot) => {
     if (draft.compositionMode !== 'predefined') return `🎮 **${slot.fieldLabel}:** escolha do participante`;
     const emoji = slot.emojiId ? `<:${slot.emojiName || 'arma'}:${slot.emojiId}>` : slot.emojiName || '⚔️';
-    const weapon = slot.buildUrl ? `[${slot.value}](${slot.buildUrl})` : slot.value;
+    const weapon = linkBuilds && slot.buildUrl ? `[${slot.value}](${slot.buildUrl})` : slot.value;
     return `${emoji} **${slot.fieldLabel}:** ${weapon}`;
   });
   const unresolved = missingBuilds(draft, { includeReviewed: true }).length;
-  const embed = new EmbedBuilder()
+  return new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(`Revisar ${eventLabel}`)
     .setDescription([
-      `**${draft.title}** · ${draft.scheduledTime}`,
+      `**${draft.title}** · ${schedule}`,
       `📍 ${draft.location}`,
       `📚 <#${draft.buildsChannelId}>`,
       `🧩 **Armas:** ${weaponSelectionModes.modes[weaponSelectionModes.normalize(draft.compositionMode)].label}`,
@@ -195,9 +195,13 @@ function reviewPayload(draft) {
       ...lines,
       unresolved ? `\n${unresolved} arma(s) usarão o fórum geral, sem link individual.` : null
     ].filter(Boolean).join('\n').slice(0, 4096));
+}
+
+function reviewPayload(draft) {
+  const eventLabel = eventTypes.eventTypeLabel(draft.contentType);
   return {
     content: '',
-    embeds: [embed],
+    embeds: [reviewEmbed(draft)],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`group_dungeon:confirm:${draft.id}`)
@@ -243,6 +247,7 @@ module.exports = {
   manualLinkPage,
   missingBuilds,
   nextPayload,
+  reviewEmbed,
   reviewPayload,
   saveManualLinks,
   selectForum

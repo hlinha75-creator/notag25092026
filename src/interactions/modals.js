@@ -238,7 +238,8 @@ async function handleModal(interaction) {
   }
 
   if (interaction.customId.startsWith('event:edit_') && interaction.customId.includes('_modal:')) {
-    const eventId = Number(interaction.customId.split(':').at(-1));
+    const [, editAction, rawId, revision] = interaction.customId.split(':');
+    const eventId = Number(rawId);
     const event = eventsRepo.getEvent(eventId);
     if (!event) throw new Error('Evento nao encontrado.');
     if (event.creator_id !== interaction.user.id && !can(interaction.member, 'assumeEvent')) {
@@ -253,6 +254,9 @@ async function handleModal(interaction) {
         flags: MessageFlags.Ephemeral
       });
     }
+    if (['edit_info_modal', 'edit_slots_modal'].includes(editAction) && !revision) {
+      return safeReply(interaction, { content: 'Reabra a edição do evento antes de salvar.', flags: MessageFlags.Ephemeral });
+    }
     const acknowledged = await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral });
     if (!acknowledged) return null;
 
@@ -266,6 +270,7 @@ async function handleModal(interaction) {
         guild: interaction.guild,
         eventId,
         actorId: interaction.user.id,
+        expectedRevision: revision,
         patch: {
           title,
           location: fieldOrDefault(interaction, 'location', '').slice(0, 100),
@@ -288,6 +293,7 @@ async function handleModal(interaction) {
         guild: interaction.guild,
         eventId,
         actorId: interaction.user.id,
+        expectedRevision: revision,
         patch: {
           tank_slots: slots[0],
           healer_slots: slots[1],

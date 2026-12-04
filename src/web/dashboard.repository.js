@@ -290,6 +290,8 @@ function listEvents(limit = 50) {
       COALESCE(e.content_type, 'other') AS content_type,
       e.tank_slots, e.healer_slots, e.support_slots, e.dps_slots,
       e.created_at, e.started_at, e.ended_at, e.review_required,
+      e.edit_revision,
+      EXISTS (SELECT 1 FROM visual_event_builds v WHERE v.event_id = e.id) AS has_visual_composition,
       COALESCE(creator.albion_name, creator.discord_name, e.creator_id) AS creator_name,
       COALESCE(finalizer.albion_name, finalizer.discord_name, e.finalized_by) AS finalizer_name,
       SUM(CASE WHEN ep.is_spectator = 0 AND COALESCE(ep.is_paused, 0) = 0 THEN 1 ELSE 0 END) AS participants,
@@ -359,7 +361,8 @@ function activityByDay() {
     )
     SELECT days.day, COUNT(DISTINCT e.id) AS events, COUNT(ep.id) AS participations
     FROM days
-    LEFT JOIN events e ON date(COALESCE(e.ended_at, e.started_at, e.created_at)) = days.day AND e.status <> 'cancelled'
+    LEFT JOIN events e ON date(COALESCE(e.ended_at, e.started_at, e.created_at)) = days.day
+      AND e.status NOT IN ('cancelled', 'publishing')
     LEFT JOIN event_participants ep ON ep.event_id = e.id AND ep.is_spectator = 0 AND COALESCE(ep.is_paused, 0) = 0
     GROUP BY days.day
     ORDER BY days.day

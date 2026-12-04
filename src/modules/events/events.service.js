@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { fetchEventMessageChannel, findEventPublication, findStoredEventPublication } = require('./eventPublication');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
@@ -436,6 +437,8 @@ function commonEventAnnouncement(event, participants, options = {}) {
   const timing = options.running
     ? `em andamento - ${options.elapsed || '0m'}`
     : eventTimeLabel(event.scheduled_time, { localTime: freeDpsRoaming });
+  const zonedStart = visualBuildMeta && !options.running && /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} UTC$/.test(event.scheduled_time)
+    ? parseAlbionEventTime(event.scheduled_time) : null;
   const lines = [
     `## ${eventEmoji(event)} ${title}${timing ? ` (${timing})` : ''}`,
     '',
@@ -446,6 +449,7 @@ function commonEventAnnouncement(event, participants, options = {}) {
       : [
           `**Tipo:** ${eventTypeLabel(event.content_type)}`,
           `**Local:** ${event.location || 'Nao informado'}`,
+          zonedStart ? `**No seu fuso:** ${discordTimestamp(zonedStart, 'F')}` : null,
           `**Build:** ${event.description || 'Nao informado'}`,
           visualBuildMeta ? `**Imagens das builds:** <#${visualBuildMeta.builds_channel_id}>` : null,
           `**Acesso:** ${eventAudienceLabel(event.audience)}`
@@ -894,7 +898,7 @@ async function createCustomEventFromDraft(interaction, draft) {
   return repo.getEvent(event.id);
 }
 
-async function createVisualEventFromDraft(interaction, draft) {
+async function createVisualEventFromDraft(interaction, draft, requestId = null, template = null, beforeClaim = null) {
   if (!usesVisualComposition(draft.contentType)) {
     throw new Error('Este rascunho nao pertence a um evento com composicao visual.');
   }
@@ -903,6 +907,14 @@ async function createVisualEventFromDraft(interaction, draft) {
     const errors = compositionRules.validateSlots(draft.slotDefinitions, draft.rulesSnapshot);
     if (errors.length) throw new Error(`A composição não respeita a planilha:\n- ${errors.join('\n- ')}`);
   }
+  const visualEvent = {
+    buildsChannelId: draft.buildsChannelId,
+    buildsChannelName: draft.buildsChannelName,
+    slots: draft.slotDefinitions,
+    compositionMode: draft.compositionMode,
+    rulesSnapshot: draft.rulesSnapshot,
+    sheetUrl: compositionRules.COMPOSITION_SHEET_URL
+  };
   const event = await createEventFromFields(interaction, {
     creatorId: draft.creatorId,
     title: draft.title,
@@ -913,17 +925,11 @@ async function createVisualEventFromDraft(interaction, draft) {
     healerSlots: draft.composition.healer,
     supportSlots: draft.composition.support,
     dpsSlots: draft.composition.dps,
-    contentType: draft.contentType
+    contentType: draft.contentType,
+    ...(requestId ? { requestId, visualEvent, template, beforeClaim } : {})
   });
-  repo.createVisualEventBuildMeta({
-    eventId: event.id,
-    buildsChannelId: draft.buildsChannelId,
-    buildsChannelName: draft.buildsChannelName,
-    slots: draft.slotDefinitions,
-    compositionMode: draft.compositionMode,
-    rulesSnapshot: draft.rulesSnapshot,
-    sheetUrl: compositionRules.COMPOSITION_SHEET_URL
-  });
+  if (requestId) return event;
+  repo.createVisualEventBuildMeta({ ...visualEvent, eventId: event.id });
   await refreshEventMessage(interaction.client, event.id);
   return repo.getEvent(event.id);
 }
@@ -1034,14 +1040,29 @@ async function configureSpecialWeaponMode(eventId, contentType, mode) {
 }
 
 async function createEventFromFields(interaction, fields) {
+  const requestId = fields.requestId;
+  const creatorId = fields.creatorId || interaction.user.id;
+  if (requestId && (!interaction.guildId || creatorId !== interaction.user.id)) {
+    throw new Error('A publicação rápida precisa ser confirmada pelo autor no mesmo servidor.');
+  }
+  if (requestId) {
+    const existing = repo.getEventCreationRequest(requestId, creatorId, interaction.guildId);
+    if (existing) return recoverQuickEventPublication(interaction, existing);
+  }
   const channelId = eventPostChannelId(fields);
   const channel = await interaction.client.channels.fetch(channelId);
   if (!channel || typeof channel.send !== 'function') {
     throw new Error('Canal de publicação do evento não encontrado.');
   }
-  const event = transaction(() => {
+  const { event, claimed } = transaction(() => {
+    if (requestId) {
+      const existing = repo.getEventCreationRequest(requestId, creatorId, interaction.guildId);
+      if (existing) return { event: existing, claimed: false };
+      if (fields.template) repo.assertEventTemplateRevision(creatorId, fields.template.id, fields.template.edit_revision);
+      fields.beforeClaim?.();
+    }
     const created = repo.createEvent({
-      creatorId: fields.creatorId || interaction.user.id,
+      creatorId,
       title: fields.title,
       description: fields.description,
       location: fields.location,
@@ -1054,8 +1075,17 @@ async function createEventFromFields(interaction, fields) {
       audience: fields.audience || 'public'
     });
     if (fields.customEvent) repo.createCustomEventMeta({ ...fields.customEvent, eventId: created.id });
-    return created;
+    if (requestId) {
+      repo.createVisualEventBuildMeta({ ...fields.visualEvent, eventId: created.id });
+      repo.recordEventCreationRequest(requestId, created.id, interaction.guildId);
+      return {
+        event: repo.updateEvent(created.id, { status: 'publishing', message_channel_id: channel.id }),
+        claimed: true
+      };
+    }
+    return { event: created, claimed: true };
   })();
+  if (!claimed) return recoverQuickEventPublication(interaction, event);
   if (isPingContentChannel(channel.id)) {
     await syncPingContentIndex(interaction.client, channel).catch((error) => {
       console.error('[EVENTO] Falha ao preparar o indice do ping-content:', error);
@@ -1070,15 +1100,21 @@ async function createEventFromFields(interaction, fields) {
   try {
     message = await channel.send({
       content: messageContent,
-      ...eventPublicationPayload(event, [], channel.id, interaction.client),
-      allowedMentions
+      ...eventPublicationPayload(requestId ? { ...event, status: 'created' } : event, [], channel.id, interaction.client),
+      allowedMentions,
+      ...(requestId ? { nonce: createHash('sha256').update(requestId).digest('hex').slice(0, 24), enforceNonce: true } : {})
     });
   } catch (error) {
+    if (requestId) {
+      console.error(`[EVENTO] Envio de ${event.event_code} não confirmado pelo Discord:`, error);
+      return recoverQuickEventPublication(interaction, event, channel);
+    }
     if (fields.customEvent) {
       repo.updateEvent(event.id, { status: 'cancelled', cancel_reason: 'Falha ao publicar o evento no Discord' });
     }
     throw error;
   }
+  if (requestId) return finalizeQuickEventPublication(interaction, event, channel, message);
   repo.updateEvent(event.id, { message_id: message.id, message_channel_id: channel.id });
   if (isPingContentChannel(channel.id)) {
     await syncPingContentIndex(interaction.client, channel).catch((error) => {
@@ -1098,6 +1134,42 @@ async function createEventFromFields(interaction, fields) {
   });
 
   return event;
+}
+
+async function recoverQuickEventPublication(interaction, event, channel = null) {
+  if (event.message_id) return event;
+  channel ??= await interaction.client.channels.fetch(event.message_channel_id).catch(() => null);
+  const botId = interaction.client.user?.id;
+  const message = botId && await findEventPublication(channel, event.id, botId);
+  return message ? finalizeQuickEventPublication(interaction, event, channel, message) : repo.getEvent(event.id);
+}
+
+async function finalizeQuickEventPublication(interaction, event, channel, message) {
+  const published = transaction(() => {
+    const current = repo.getEvent(event.id);
+    if (current.message_id) return null;
+    const updated = repo.updateEvent(event.id, { status: 'created', message_id: message.id, message_channel_id: channel.id });
+    audit.createAuditLog({
+      type: 'event_created',
+      actorId: updated.creator_id,
+      targetId: String(updated.id),
+      afterValue: updated.event_code,
+      reason: 'Evento criado'
+    });
+    return updated;
+  })();
+  if (!published) return repo.getEvent(event.id);
+  if (isPingContentChannel(channel.id)) {
+    await syncPingContentIndex(interaction.client, channel).catch((error) => {
+      console.error('[EVENTO] Falha ao atualizar o indice do ping-content:', error);
+    });
+  }
+  if (interaction.guild) {
+    await ensureEventTempRole(interaction.guild, published).catch((error) => {
+      console.error(`[EVENTO] Falha ao criar cargo temporário de ${event.event_code}:`, error);
+    });
+  }
+  return repo.getEvent(event.id);
 }
 
 async function refreshEventMessage(client, eventId) {
@@ -1311,33 +1383,57 @@ function eventDetailsPayload(eventId, options = {}) {
   };
 }
 
-async function updateCreatedEvent({ client, guild, eventId, actorId, patch, publication }) {
-  const event = repo.getEvent(eventId);
-  if (!event) throw new Error('Evento nao encontrado.');
-  if (event.status !== 'created') throw new Error('Somente eventos ainda nao iniciados podem ser editados.');
+const eventEditQueue = new Map();
 
-  await deleteWarningMessage(client, event).catch(() => {});
-  await removeWarningRole(guild, event).catch(() => {});
-  const updated = repo.updateEvent(eventId, {
-    ...patch,
-    warning_role_id: null,
-    warning_message_id: null,
-    warning_sent: 0,
-    reminder_10_sent: 0,
-    reminder_start_sent: 0,
-    temp_role_delete_after: null
-  });
-  if (
-    Object.prototype.hasOwnProperty.call(patch, 'scheduled_time')
-    && String(patch.scheduled_time || '') !== String(event.scheduled_time || '')
-  ) {
-    repo.clearEventReminderDispatches(eventId);
+async function updateCreatedEvent(input) {
+  const previous = eventEditQueue.get(input.eventId);
+  const run = (previous || Promise.resolve()).catch(() => {}).then(() => applyCreatedEventEdit(input));
+  eventEditQueue.set(input.eventId, run);
+  try {
+    return await run;
+  } finally {
+    if (eventEditQueue.get(input.eventId) === run) eventEditQueue.delete(input.eventId);
   }
+}
+
+async function applyCreatedEventEdit({ client, guild, eventId, actorId, patch, publication, expectedRevision }) {
+  const event = transaction(() => {
+    const current = repo.getEvent(eventId);
+    if (!current) throw new Error('Evento nao encontrado.');
+    if (current.status !== 'created') throw new Error('Somente eventos ainda nao iniciados podem ser editados.');
+    if (expectedRevision !== undefined && String(current.edit_revision) !== String(expectedRevision)) {
+      throw Object.assign(new Error('O evento mudou no Discord ou no site. Reabra a edição para carregar os dados atuais.'), { statusCode: 409 });
+    }
+    if (['tank_slots', 'healer_slots', 'support_slots', 'dps_slots'].some((key) => key in patch && patch[key] !== current[key])) {
+      if (repo.getVisualEventBuildMeta(eventId)) throw new Error('A composição visual publicada é fixa.');
+      validateEventSlotPatch(eventId, { ...current, ...patch });
+    }
+    const updated = repo.updateEvent(eventId, {
+      ...patch,
+      warning_role_id: null,
+      warning_message_id: null,
+      warning_sent: 0,
+      reminder_10_sent: 0,
+      reminder_start_sent: 0,
+      temp_role_delete_after: null
+    });
+    if ('scheduled_time' in patch && String(patch.scheduled_time || '') !== String(current.scheduled_time || '')) {
+      repo.clearEventReminderDispatches(eventId);
+    }
+    recordEventEdit(actorId, current, updated);
+    return current;
+  })();
+  await deleteWarningMessage(client, event, { clearStorage: false }).catch(() => {});
+  await removeWarningRole(guild, event, { clearStorage: false }).catch(() => {});
   await syncEventPublication(client, eventId, publication);
+  return repo.getEvent(eventId);
+}
+
+function recordEventEdit(actorId, event, updated) {
   audit.createAuditLog({
     type: 'event_edited',
     actorId,
-    targetId: String(eventId),
+    targetId: String(event.id),
     beforeValue: JSON.stringify({
       title: event.title,
       description: event.description,
@@ -1356,7 +1452,6 @@ async function updateCreatedEvent({ client, guild, eventId, actorId, patch, publ
     }),
     reason: 'Evento editado'
   });
-  return repo.getEvent(eventId);
 }
 
 function validateEventSlotPatch(eventId, patch) {
@@ -1399,7 +1494,7 @@ function validateEventSlotPatch(eventId, patch) {
   return limits;
 }
 
-async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch }) {
+async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch, expectedRevision }) {
   const limits = validateEventSlotPatch(eventId, patch);
   const customMeta = repo.getCustomEventMeta(eventId);
   let slots = null;
@@ -1415,7 +1510,7 @@ async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch 
     })));
   }
 
-  const updated = await updateCreatedEvent({ client, guild, eventId, actorId, patch });
+  const updated = await updateCreatedEvent({ client, guild, eventId, actorId, patch, expectedRevision });
   if (customMeta) {
     repo.createCustomEventMeta({
       eventId,
@@ -3836,6 +3931,7 @@ module.exports = {
   createCustomEventFromDraft,
   createGroupDungeonFromDraft,
   createVisualEventFromDraft,
+  recoverQuickEventPublication,
   createRaidAvalonFullFromModal,
   createRaidDragonFromModal,
   createWorldBossFromModal,

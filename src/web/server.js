@@ -11,7 +11,10 @@ const { getPortalData } = require('./portal.repository');
 const { changePortalParticipation } = require('./portal-events.service');
 const { cancelPortalWithdraw, editPortalWithdraw, requestPortalWithdraw } = require('./portal-finance.service');
 const { manageStaffEvent } = require('./staff-events.service');
-const { createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration } = require('./pingcontent.service');
+const {
+  canAccessPingContent, createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration, updatePublishedConfiguration,
+  publishExpressEvent, manageEventSeries
+} = require('./pingcontent.service');
 const { manageStaffWithdraw } = require('./staff-finance.service');
 const { getRegistrationQueue, manageStaffRegistration } = require('./staff-registration.service');
 const { getMemberRosterData, manageMemberRoster } = require('./staff-member-roster.service');
@@ -50,7 +53,6 @@ const {
 const PORTAL_RETURN_COOKIE = 'notag_portal_return';
 const STAFF_RETURN_COOKIE = 'notag_staff_return';
 const ALLOWED_STAFF_ROLES = new Set([ids.roles.adm, ids.roles.staff, ids.roles.treasurer].filter(Boolean));
-const PINGCONTENT_ROLES = new Set([ids.roles.adm, ids.roles.staff, ids.roles.caller].filter(Boolean));
 const REGISTRATION_REVIEW_ROLES = new Set([
   ids.roles.adm,
   ids.roles.staff,
@@ -143,8 +145,7 @@ async function sessionCanAccessPingContent(client, session) {
   if (!session || !client?.guilds) return false;
   const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
   const member = guild.members.cache?.get(session.id) || await guild.members.fetch(session.id).catch(() => null);
-  if (!member) return false;
-  return member.id === guild.ownerId || [...member.roles.cache.keys()].some((roleId) => PINGCONTENT_ROLES.has(roleId));
+  return canAccessPingContent(guild, member);
 }
 
 async function commandAccess(client, session) {
@@ -392,6 +393,7 @@ function createRequestHandler(client, options = {}) {
             actorId: session.id,
             action: form.get('action'),
             eventId: form.get('eventId'),
+            revision: form.get('revision'),
             contentType: form.get('contentType'),
             title: form.get('title'),
             description: form.get('description'),
@@ -608,7 +610,25 @@ function createRequestHandler(client, options = {}) {
             return json(res, 200, { result: savePublishedConfiguration(session.id, form.get('eventId'), form.get('name')) }, isProduction);
           }
           if (form.get('action') === 'delete_config') {
-            return json(res, 200, { result: deletePublishedConfiguration(session.id, form.get('templateId')) }, isProduction);
+            return json(res, 200, { result: deletePublishedConfiguration(session.id, form.get('templateId'), form.get('revision')) }, isProduction);
+          }
+          const configAction = form.get('action');
+          if (configAction?.startsWith('series_')) {
+            const input = JSON.parse(form.get('payload') || '{}');
+            const result = await manageEventSeries(client, session.id, configAction.slice(7), input);
+            return json(res, 200, { result }, isProduction);
+          }
+          if (['publish_express', 'check_express'].includes(configAction)) {
+            const fields = Object.fromEntries(['templateId', 'revision', 'date', 'time', 'description', 'tank', 'healer', 'support', 'dps']
+              .map((key) => [key, form.get(key)]));
+            const result = await publishExpressEvent(client, { ...fields, actorId: session.id, check: configAction === 'check_express' });
+            return json(res, result.published ? 200 : 202, { result }, isProduction);
+          }
+          if (['update_config', 'duplicate_config'].includes(configAction)) {
+            const values = Object.fromEntries(['name', 'title', 'location', 'description', 'favoriteTime']
+              .filter((key) => form.has(key)).map((key) => [key, form.get(key)]));
+            const result = updatePublishedConfiguration(session.id, form.get('templateId'), form.get('revision'), values, configAction === 'duplicate_config');
+            return json(res, 200, { result }, isProduction);
           }
           const result = await createStaffVisualEvent(client, {
             actorId: session.id,
@@ -1131,8 +1151,9 @@ function createRequestHandler(client, options = {}) {
             avatarUrl: avatarUrl(session)
           },
           csrf: session.csrf,
+          permissions: { express: true },
           ...pingContentBootstrap(session.id)
-        }, isProduction);
+        }, isProduction, { 'Cache-Control': 'private, no-store' });
       }
       if (url.pathname === '/api/primetime') {
         if (!session) return json(res, 401, { error: 'Sessão necessária.' }, isProduction);

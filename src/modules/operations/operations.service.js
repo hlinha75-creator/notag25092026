@@ -569,7 +569,7 @@ function financeLast24h() {
 function eventsLast24h() {
   const db = getDatabase();
   return {
-    created: count(db, "SELECT COUNT(*) AS total FROM events WHERE created_at >= datetime('now', '-1 day')"),
+    created: count(db, "SELECT COUNT(*) AS total FROM events WHERE status <> 'publishing' AND created_at >= datetime('now', '-1 day')"),
     approved: count(db, "SELECT COUNT(*) AS total FROM events WHERE status = 'approved' AND updated_at >= datetime('now', '-1 day')")
   };
 }

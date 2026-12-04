@@ -128,7 +128,8 @@ function loadRows(db) {
       LEFT JOIN linked_discord_accounts links ON links.linked_discord_id = ep.discord_id
       WHERE e.status <> 'cancelled' AND COALESCE(ep.is_spectator, 0) = 0 AND COALESCE(ep.is_paused, 0) = 0`).all(),
     createdEvents: db.prepare(`SELECT e.id, e.creator_id, links.primary_discord_id FROM events e
-      LEFT JOIN linked_discord_accounts links ON links.linked_discord_id = e.creator_id WHERE e.status <> 'cancelled'`).all(),
+      LEFT JOIN linked_discord_accounts links ON links.linked_discord_id = e.creator_id
+      WHERE e.status NOT IN ('cancelled', 'publishing')`).all(),
     balances: db.prepare(`SELECT COALESCE(links.primary_discord_id, balances.discord_id) AS primary_discord_id,
       SUM(balances.balance) AS balance FROM balances LEFT JOIN linked_discord_accounts links
       ON links.linked_discord_id = balances.discord_id GROUP BY COALESCE(links.primary_discord_id, balances.discord_id)`).all(),
