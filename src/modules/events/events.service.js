@@ -898,7 +898,7 @@ async function createCustomEventFromDraft(interaction, draft) {
   return repo.getEvent(event.id);
 }
 
-async function createVisualEventFromDraft(interaction, draft, requestId = null) {
+async function createVisualEventFromDraft(interaction, draft, requestId = null, template = null) {
   if (!usesVisualComposition(draft.contentType)) {
     throw new Error('Este rascunho nao pertence a um evento com composicao visual.');
   }
@@ -926,7 +926,7 @@ async function createVisualEventFromDraft(interaction, draft, requestId = null) 
     supportSlots: draft.composition.support,
     dpsSlots: draft.composition.dps,
     contentType: draft.contentType,
-    ...(requestId ? { requestId, visualEvent } : {})
+    ...(requestId ? { requestId, visualEvent, template } : {})
   });
   if (requestId) return event;
   repo.createVisualEventBuildMeta({ ...visualEvent, eventId: event.id });
@@ -1058,6 +1058,7 @@ async function createEventFromFields(interaction, fields) {
     if (requestId) {
       const existing = repo.getEventCreationRequest(requestId, creatorId, interaction.guildId);
       if (existing) return { event: existing, claimed: false };
+      if (fields.template) repo.assertEventTemplateRevision(creatorId, fields.template.id, fields.template.edit_revision);
     }
     const created = repo.createEvent({
       creatorId,
@@ -1381,33 +1382,57 @@ function eventDetailsPayload(eventId, options = {}) {
   };
 }
 
-async function updateCreatedEvent({ client, guild, eventId, actorId, patch, publication }) {
-  const event = repo.getEvent(eventId);
-  if (!event) throw new Error('Evento nao encontrado.');
-  if (event.status !== 'created') throw new Error('Somente eventos ainda nao iniciados podem ser editados.');
+const eventEditQueue = new Map();
 
-  await deleteWarningMessage(client, event).catch(() => {});
-  await removeWarningRole(guild, event).catch(() => {});
-  const updated = repo.updateEvent(eventId, {
-    ...patch,
-    warning_role_id: null,
-    warning_message_id: null,
-    warning_sent: 0,
-    reminder_10_sent: 0,
-    reminder_start_sent: 0,
-    temp_role_delete_after: null
-  });
-  if (
-    Object.prototype.hasOwnProperty.call(patch, 'scheduled_time')
-    && String(patch.scheduled_time || '') !== String(event.scheduled_time || '')
-  ) {
-    repo.clearEventReminderDispatches(eventId);
+async function updateCreatedEvent(input) {
+  const previous = eventEditQueue.get(input.eventId);
+  const run = (previous || Promise.resolve()).catch(() => {}).then(() => applyCreatedEventEdit(input));
+  eventEditQueue.set(input.eventId, run);
+  try {
+    return await run;
+  } finally {
+    if (eventEditQueue.get(input.eventId) === run) eventEditQueue.delete(input.eventId);
   }
+}
+
+async function applyCreatedEventEdit({ client, guild, eventId, actorId, patch, publication, expectedRevision }) {
+  const event = transaction(() => {
+    const current = repo.getEvent(eventId);
+    if (!current) throw new Error('Evento nao encontrado.');
+    if (current.status !== 'created') throw new Error('Somente eventos ainda nao iniciados podem ser editados.');
+    if (expectedRevision !== undefined && String(current.edit_revision) !== String(expectedRevision)) {
+      throw Object.assign(new Error('O evento mudou no Discord ou no site. Reabra a edição para carregar os dados atuais.'), { statusCode: 409 });
+    }
+    if (['tank_slots', 'healer_slots', 'support_slots', 'dps_slots'].some((key) => key in patch && patch[key] !== current[key])) {
+      if (repo.getVisualEventBuildMeta(eventId)) throw new Error('A composição visual publicada é fixa.');
+      validateEventSlotPatch(eventId, { ...current, ...patch });
+    }
+    const updated = repo.updateEvent(eventId, {
+      ...patch,
+      warning_role_id: null,
+      warning_message_id: null,
+      warning_sent: 0,
+      reminder_10_sent: 0,
+      reminder_start_sent: 0,
+      temp_role_delete_after: null
+    });
+    if ('scheduled_time' in patch && String(patch.scheduled_time || '') !== String(current.scheduled_time || '')) {
+      repo.clearEventReminderDispatches(eventId);
+    }
+    recordEventEdit(actorId, current, updated);
+    return current;
+  })();
+  await deleteWarningMessage(client, event, { clearStorage: false }).catch(() => {});
+  await removeWarningRole(guild, event, { clearStorage: false }).catch(() => {});
   await syncEventPublication(client, eventId, publication);
+  return repo.getEvent(eventId);
+}
+
+function recordEventEdit(actorId, event, updated) {
   audit.createAuditLog({
     type: 'event_edited',
     actorId,
-    targetId: String(eventId),
+    targetId: String(event.id),
     beforeValue: JSON.stringify({
       title: event.title,
       description: event.description,
@@ -1426,7 +1451,6 @@ async function updateCreatedEvent({ client, guild, eventId, actorId, patch, publ
     }),
     reason: 'Evento editado'
   });
-  return repo.getEvent(eventId);
 }
 
 function validateEventSlotPatch(eventId, patch) {
@@ -1469,7 +1493,7 @@ function validateEventSlotPatch(eventId, patch) {
   return limits;
 }
 
-async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch }) {
+async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch, expectedRevision }) {
   const limits = validateEventSlotPatch(eventId, patch);
   const customMeta = repo.getCustomEventMeta(eventId);
   let slots = null;
@@ -1485,7 +1509,7 @@ async function updateCreatedEventSlots({ client, guild, eventId, actorId, patch 
     })));
   }
 
-  const updated = await updateCreatedEvent({ client, guild, eventId, actorId, patch });
+  const updated = await updateCreatedEvent({ client, guild, eventId, actorId, patch, expectedRevision });
   if (customMeta) {
     repo.createCustomEventMeta({
       eventId,

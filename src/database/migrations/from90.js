@@ -120,5 +120,22 @@ module.exports = [
     up(db) {
       db.exec('ALTER TABLE event_templates ADD COLUMN favorite_time_utc TEXT');
     }
+  },
+  {
+    version: 96,
+    name: 'event_and_template_edit_revisions',
+    up(db) {
+      db.exec(`
+        ALTER TABLE event_templates ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE events ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 1;
+        CREATE TRIGGER increment_event_edit_revision AFTER UPDATE OF
+          title, description, location, scheduled_time, tank_slots, healer_slots, support_slots, dps_slots, content_type, audience ON events
+        WHEN OLD.title IS NOT NEW.title OR OLD.description IS NOT NEW.description OR OLD.location IS NOT NEW.location
+          OR OLD.scheduled_time IS NOT NEW.scheduled_time OR OLD.tank_slots IS NOT NEW.tank_slots
+          OR OLD.healer_slots IS NOT NEW.healer_slots OR OLD.support_slots IS NOT NEW.support_slots
+          OR OLD.dps_slots IS NOT NEW.dps_slots OR OLD.content_type IS NOT NEW.content_type OR OLD.audience IS NOT NEW.audience
+        BEGIN UPDATE events SET edit_revision = OLD.edit_revision + 1 WHERE id = NEW.id; END;
+      `);
+    }
   }
 ];

@@ -1,4 +1,4 @@
-const { createHash, randomUUID } = require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
   ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle
@@ -9,10 +9,10 @@ const { createExpiringStore } = require('../runtime/expiringStore');
 const events = require('../modules/events/events.service');
 const repo = require('../modules/events/events.repository');
 const eventTypes = require('../modules/events/eventTypes');
-const wizard = require('../modules/events/customEventWizard.service');
 const groupWizard = require('../modules/events/groupDungeonWizard.service');
 const compositionRules = require('../modules/events/compositionRules');
-const { roles, compatible, canUseExpress } = require('../modules/events/eventTemplates.service');
+const { compatible, canUseExpress } = require('../modules/events/eventTemplates.service');
+const { favoriteRequestId, normalizeSchedule, prepareVisualDraft } = require('../modules/events/eventExpress.service');
 const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
 const { saveConfigurationComponents } = require('../modules/events/eventTemplates.components');
 
@@ -148,15 +148,6 @@ function timeModal(session, action, now = new Date()) {
   return modal.addComponents(row(time));
 }
 
-function normalizeSchedule(date, time, now = new Date()) {
-  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(time)) {
-    throw new Error('Use DD/MM/AAAA para a data e HH:mm para o horário UTC.');
-  }
-  const scheduledTime = wizard.normalizeCtaDateTime(`${date} ${time} UTC`, now);
-  if (parseAlbionEventTime(scheduledTime) <= now) throw new Error('Escolha um horário UTC futuro.');
-  return scheduledTime;
-}
-
 function previewPayload(session) {
   const draft = session.draft;
   const unix = Math.floor(parseAlbionEventTime(draft.scheduledTime).getTime() / 1000);
@@ -225,21 +216,9 @@ async function selectConfiguration(interaction, session, action) {
 }
 
 async function prepareConfiguration(interaction, session, config) {
-  const draft = wizard.createDraft({
-    creatorId: session.creatorId, contentType: config.content_type, title: config.title,
-    location: config.location, description: config.description,
-    composition: roles.map((role) => config[`${role}_slots`]).join(','),
-    template: config
-  }, { scheduleLater: true });
-  const forum = await interaction.guild.channels.fetch(draft.buildsChannelId);
-  if (!groupWizard.isBuildForum(forum) || forum.guildId !== session.guildId) {
-    throw new Error('O fórum da configuração não está disponível neste servidor.');
-  }
-  draft.rulesSnapshot = await compositionRules.loadSnapshot(draft.contentType);
-  if (draft.compositionMode === 'predefined' && compositionRules.validateSlots(draft.slotDefinitions, draft.rulesSnapshot).length) {
-    throw new Error('A composição salva precisa ser revisada para atender às regras atuais.');
-  }
-  session.draft = draft;
+  session.draft = await prepareVisualDraft({
+    guild: interaction.guild, guildId: session.guildId, creatorId: session.creatorId, config
+  });
   session.contentType = config.content_type;
   session.previousTime = parseAlbionEventTime(config.scheduled_time);
 }
@@ -289,8 +268,7 @@ function setSchedule(session, date, time, now) {
   const scheduledTime = normalizeSchedule(date, time, now);
   session.draft.scheduledTime = scheduledTime;
   if (session.approvedTemplate) {
-    const key = JSON.stringify([session.guildId, session.creatorId, session.approvedTemplate.id, scheduledTime]);
-    session.requestId = `fav-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
+    session.requestId = favoriteRequestId(session.guildId, session.creatorId, session.approvedTemplate.id, scheduledTime);
   }
   session.previewed = true;
 }
@@ -302,8 +280,7 @@ async function confirm(interaction, session, existing, requestId) {
   if (!existing && session.approvedTemplate) {
     const approved = session.approvedTemplate;
     const latest = repo.getSavedEventTemplate(session.creatorId, approved.id);
-    if (!latest || latest.config_json !== approved.config_json || latest.name !== approved.name
-      || latest.favorite_time_utc !== approved.favorite_time_utc) {
+    if (!latest || latest.edit_revision !== approved.edit_revision) {
       return reply(interaction, 'O modelo favorito mudou. Abra novamente o painel para revisar a configuração atual.');
     }
   }
@@ -312,7 +289,7 @@ async function confirm(interaction, session, existing, requestId) {
     await interaction.deferUpdate();
     const event = existing
       ? await events.recoverQuickEventPublication(interaction, existing)
-      : await events.createVisualEventFromDraft(interaction, session.draft, requestId);
+      : await events.createVisualEventFromDraft(interaction, session.draft, requestId, session.approvedTemplate);
     if (session) sessions.delete(session.id);
     if (!event.message_id) {
       return interaction.editReply({

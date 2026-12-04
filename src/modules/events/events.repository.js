@@ -156,7 +156,7 @@ function saveEventConfiguration({ creatorId, eventId, kind, contentType, name })
   const cleanName = normalizeEventTemplateName(name);
   if (!cleanName) throw new Error('Informe um nome para a configuração.');
   const payload = JSON.stringify(configuration);
-  getDatabase().prepare(`
+  const result = getDatabase().prepare(`
     INSERT INTO event_templates
       (creator_id, name, title, location, requirements, composition,
        tank_slots, healer_slots, support_slots, dps_slots,
@@ -165,22 +165,7 @@ function saveEventConfiguration({ creatorId, eventId, kind, contentType, name })
       (@creatorId, @name, @title, @location, @requirements, @composition,
        @tankSlots, @healerSlots, @supportSlots, @dpsSlots,
        @kind, @contentType, @sourceEventId, @configJson)
-    ON CONFLICT(creator_id, name) DO UPDATE SET
-      title = excluded.title,
-      location = excluded.location,
-      requirements = excluded.requirements,
-      composition = excluded.composition,
-      tank_slots = excluded.tank_slots,
-      healer_slots = excluded.healer_slots,
-      support_slots = excluded.support_slots,
-      dps_slots = excluded.dps_slots,
-      kind = excluded.kind,
-      content_type = excluded.content_type,
-      source_event_id = excluded.source_event_id,
-      config_json = excluded.config_json,
-      favorite_time_utc = CASE WHEN event_templates.kind = excluded.kind AND event_templates.content_type = excluded.content_type
-        THEN event_templates.favorite_time_utc ELSE NULL END,
-      updated_at = CURRENT_TIMESTAMP
+    ON CONFLICT(creator_id, name) DO NOTHING
   `).run({
     creatorId: String(creatorId),
     name: cleanName,
@@ -197,7 +182,8 @@ function saveEventConfiguration({ creatorId, eventId, kind, contentType, name })
     sourceEventId: Number(eventId),
     configJson: payload
   });
-  return getDatabase().prepare('SELECT * FROM event_templates WHERE creator_id = ? AND name = ?').get(String(creatorId), cleanName);
+  if (!result.changes) throw eventTemplateConflict('Já existe um modelo com esse nome. Use outro nome para salvar a configuração.');
+  return getSavedEventTemplate(creatorId, result.lastInsertRowid);
 }
 
 function listSavedEventConfigurations(creatorId, kind, contentType, limit = 25) {
@@ -246,15 +232,24 @@ function normalizeEventTemplateName(name) {
   return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+function eventTemplateConflict(message = 'O modelo foi alterado. Reabra o modelo antes de salvar.') {
+  return Object.assign(new Error(message), { statusCode: 409 });
+}
+
+function assertEventTemplateRevision(creatorId, templateId, revision) {
+  const current = getSavedEventTemplate(creatorId, templateId);
+  if (!current || String(current.edit_revision) !== String(revision)) throw eventTemplateConflict();
+  return current;
+}
+
 function writeSavedEventTemplate(row, changes, duplicate) {
   return transaction(() => {
     const db = getDatabase();
+    assertEventTemplateRevision(row.creator_id, row.id, row.edit_revision);
     const fields = { ...row, ...changes };
     const conflict = db.prepare('SELECT id FROM event_templates WHERE creator_id = ? AND name = ?').get(row.creator_id, fields.name);
     if (conflict && (duplicate || conflict.id !== row.id)) {
-      const error = new Error('Já existe um modelo com esse nome.');
-      error.statusCode = 409;
-      throw error;
+      throw eventTemplateConflict('Já existe um modelo com esse nome.');
     }
     if (duplicate) {
       const { lastInsertRowid } = db.prepare(`
@@ -271,15 +266,23 @@ function writeSavedEventTemplate(row, changes, duplicate) {
     db.prepare(`
       UPDATE event_templates SET name = @name, title = @title, location = @location,
         requirements = @requirements, config_json = @config_json, favorite_time_utc = @favorite_time_utc,
-        updated_at = CURRENT_TIMESTAMP
+        updated_at = CURRENT_TIMESTAMP, edit_revision = edit_revision + 1
       WHERE id = @id AND creator_id = @creator_id
     `).run(fields);
     return getSavedEventTemplate(row.creator_id, row.id);
   })();
 }
 
-function deleteSavedEventConfiguration(creatorId, templateId) {
-  return getDatabase().prepare('DELETE FROM event_templates WHERE id = ? AND creator_id = ?').run(Number(templateId), String(creatorId)).changes > 0;
+function deleteSavedEventConfiguration(creatorId, templateId, revision) {
+  if (revision === undefined) {
+    return getDatabase().prepare('DELETE FROM event_templates WHERE id = ? AND creator_id = ?')
+      .run(Number(templateId), String(creatorId)).changes > 0;
+  }
+  return transaction(() => {
+    const current = assertEventTemplateRevision(creatorId, templateId, revision);
+    return getDatabase().prepare('DELETE FROM event_templates WHERE id = ? AND creator_id = ?')
+      .run(current.id, current.creator_id).changes > 0;
+  })();
 }
 
 function listActiveEvents() {
@@ -1108,6 +1111,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  assertEventTemplateRevision,
   getSavedEventTemplate,
   listFavoriteEventTemplates,
   normalizeEventTemplateName,

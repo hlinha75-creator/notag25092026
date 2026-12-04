@@ -131,6 +131,30 @@ button,a { -webkit-tap-highlight-color:transparent; }
 .pc-model-dialog .pc-field[hidden] { display:none; }
 .pc-model-dialog small { color:var(--muted); }
 #model-edit-error { color:#ffadb3; }
+.pc-express { display:grid; gap:14px; padding:clamp(14px,3vw,24px); margin:0 0 22px; }
+.pc-express[hidden],.pc-express [hidden] { display:none !important; }
+.pc-express-heading,.pc-express-actions,.pc-express-models { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.pc-express-heading { justify-content:space-between; }
+.pc-express-heading h2,.pc-express-heading p,.pc-express-status,.pc-express-note { margin:0; }
+.pc-express-heading p,.pc-express-note { color:var(--muted); }
+.pc-express-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+.pc-express-grid fieldset { min-width:0; min-inline-size:0; margin:0; padding:10px; border:1px solid var(--line); border-radius:10px; display:grid; gap:8px; }
+.pc-express-grid input,.pc-express-grid textarea { width:100%; min-width:0; font-size:16px; }
+.pc-express-pair,.pc-express-counts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.pc-express-counts { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.pc-express .pc-button,.pc-express-grid input { min-height:44px; }
+.pc-express-models button[aria-pressed="true"] { background:#414c9e; border-color:#9ba8ff; }
+.pc-express-preview { padding:14px; border-radius:9px; border-left:4px solid var(--blue); background:#20242f; overflow-wrap:anywhere; }
+.pc-express-preview h3 { margin:4px 0; }
+.pc-express-preview p { margin:6px 0; white-space:pre-wrap; }
+.pc-express-submit { grid-column:1/-1; }
+.pc-express-status:empty { display:none; }
+.pc-express-status[data-error="true"] { color:#ffadb3; }
+@media (max-width:680px) {
+  .pc-express-grid { grid-template-columns:minmax(0,1fr); }
+  .pc-express-preview { grid-row:1; }
+  .pc-express-submit #express-publish { flex:1 1 100%; }
+}
 
 @media (max-width:980px) {
   .pc-step small { display:none; }.pc-counter-grid { grid-template-columns:repeat(2,1fr); }.slot-grid,.dps-pool-grid { grid-template-columns:repeat(2,1fr); }.family-grid,.weapon-grid { grid-template-columns:repeat(4,1fr); }.pc-review-layout { grid-template-columns:1fr; }

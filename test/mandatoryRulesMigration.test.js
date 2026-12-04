@@ -28,6 +28,21 @@ seed.exec(`
     updated_at TEXT
   );
 
+  -- Colunas editáveis de eventos já existiam na versão 80.
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT,
+    location TEXT,
+    scheduled_time TEXT,
+    tank_slots INTEGER NOT NULL DEFAULT 0,
+    healer_slots INTEGER NOT NULL DEFAULT 0,
+    support_slots INTEGER NOT NULL DEFAULT 0,
+    dps_slots INTEGER NOT NULL DEFAULT 0,
+    content_type TEXT NOT NULL DEFAULT 'other',
+    audience TEXT NOT NULL DEFAULT 'public'
+  );
+
   -- Reproduz o esquema financeiro legado que já existia na versão 80.
   CREATE TABLE balance_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

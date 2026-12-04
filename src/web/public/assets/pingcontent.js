@@ -469,13 +469,14 @@ async function configurationAction(action, values) {
   const body = new URLSearchParams({ csrf: state.csrf, action, ...values });
   const response = await fetch('/api/staff/pingcontent', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Não foi possível atualizar a configuração.');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível atualizar a configuração.'), { status: response.status });
   return data.result;
 }
 
 function storeModel(model) {
   state.savedConfigurations = [model, ...state.savedConfigurations.filter((item) => item.id !== model.id)];
   renderSavedConfigurations(model.id);
+  state.refreshExpress?.();
 }
 
 function openModelEditor(duplicate) {
@@ -484,6 +485,7 @@ function openModelEditor(duplicate) {
   const editor = document.querySelector('#model-editor');
   const favorite = editor.elements.favoriteTime;
   editor.dataset.templateId = model.id;
+  editor.dataset.revision = model.revision;
   editor.dataset.action = duplicate ? 'duplicate_config' : 'update_config';
   editor.elements.name.value = duplicate ? `${model.name.slice(0, 72)} cópia` : model.name;
   for (const field of ['title', 'location', 'description']) editor.elements[field].value = model[field] || '';
@@ -550,9 +552,7 @@ async function postEvent() {
 
 async function initialize() {
   try {
-    const response = await fetch('/api/staff/pingcontent');
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Não foi possível abrir o criador.');
+    const data = await loadCreator();
     state.csrf = data.csrf;
     state.catalog = data.catalog || [];
     state.roleRules = data.roleRules || {};
@@ -564,11 +564,28 @@ async function initialize() {
     document.querySelector('#pc-user').textContent = data.user?.name || data.user?.username || 'Staff';
     document.querySelector('#load-last').hidden = !state.lastConfiguration;
     renderSavedConfigurations();
+    state.refreshExpress = window.mountEventExpress({
+      favorites: data.favorites || [], allowed: data.permissions?.express === true, act: configurationAction,
+      load: async () => {
+        const latest = await loadCreator();
+        const selected = selectedModel()?.id;
+        state.savedConfigurations = latest.savedConfigurations || [];
+        renderSavedConfigurations(selected);
+        return latest.favorites || [];
+      }
+    });
     renderSlots();
     restoreLocalDraft();
   } catch (error) {
     showError(error.message);
   }
+}
+
+async function loadCreator() {
+  const response = await fetch('/api/staff/pingcontent', { cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível abrir o criador.'), { status: response.status });
+  return data;
 }
 
 document.querySelectorAll('[data-template]').forEach((button) => button.addEventListener('click', () => applyTemplate(button.dataset.template)));
@@ -604,13 +621,16 @@ document.querySelector('#model-editor').addEventListener('submit', async (event)
   errorBox.hidden = true;
   try {
     const fields = Object.fromEntries(new FormData(editor));
-    const model = await configurationAction(editor.dataset.action, { ...fields, templateId: editor.dataset.templateId });
+    const model = await configurationAction(editor.dataset.action, {
+      ...fields, templateId: editor.dataset.templateId, revision: editor.dataset.revision
+    });
     storeModel(model);
     document.querySelector('#model-dialog').close();
     toast(editor.dataset.action === 'duplicate_config' ? 'Cópia do modelo criada.' : 'Modelo atualizado.');
   } catch (error) {
     errorBox.textContent = error.message;
     errorBox.hidden = false;
+    if (error.status === 409) state.refreshExpress?.();
   } finally {
     submit.disabled = false;
   }
@@ -620,9 +640,10 @@ document.querySelector('#delete-configuration').addEventListener('click', async 
   const saved = state.savedConfigurations.find((item) => String(item.id) === select.value);
   if (!saved || !window.confirm(`Excluir a configuração ${saved.name}? O evento original será preservado.`)) return;
   try {
-    await configurationAction('delete_config', { templateId: saved.id });
+    await configurationAction('delete_config', { templateId: saved.id, revision: saved.revision });
     state.savedConfigurations = state.savedConfigurations.filter((item) => item.id !== saved.id);
     renderSavedConfigurations(); toast('Configuração excluída; evento original preservado.');
+    state.refreshExpress?.();
   } catch (error) { showError(error.message); }
 });
 document.querySelector('#copy-markdown').addEventListener('click', () => copyMarkdown().catch((error) => showError(`Não foi possível copiar: ${error.message}`)));

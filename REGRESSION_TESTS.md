@@ -53,3 +53,10 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - Duas aberturas do painel e a seleção do mesmo favorito pelo fluxo manual emitem a mesma chave de ocorrência para o mesmo usuário, servidor, modelo e horário UTC. O teste verifica um envio, um cargo, um evento e um log de auditoria.
 - O modelo é salvo, editado e duplicado usando a mesma tabela no Discord e no site. Um teste HTTP verifica propriedade, CSRF, rejeição de hora inválida, colisão de nome e retirada do favorito sem publicar a prévia aberta anteriormente.
 - A migração 95 acrescenta uma coluna opcional. A migração 94 permanece intacta. O painel usa até três favoritos compatíveis. A seleção automática prefere o mais recentemente atualizado e usa amanhã se o horário de hoje já passou.
+
+## Eventos V2 · Incremento 3
+
+- `test/quickEvent.test.js` cruza o servidor HTTP local com o roteador Discord simulado. Cobre edição com conflito nos dois sentidos, permissões revogadas, campos fora dos limites, revisão expirada e a mesma ocorrência confirmada pelos dois canais.
+- Publicar pelo site atualiza o mesmo evento no Discord. A edição de informações pelo Discord atualiza o registro lido pelo site. As vagas do rascunho podem ser ajustadas no site. A composição visual publicada continua fixa para preservar inscrições e armas.
+- A proteção de edição usa revisões no SQLite, com checagem antes da escrita. Salvar um novo modelo com nome já existente abre a opção de mudar o nome no Discord e retorna conflito no site. A reserva e a recuperação da publicação continuam na migração 94.
+- Playwright em Edge, com demonstração sintética, verifica prévia automática, fuso, atalhos e larguras de 320, 390, 768 e 1440 px. Em celular, a prévia vem antes dos campos e o botão principal tem 44 px de altura.

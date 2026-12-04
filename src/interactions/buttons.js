@@ -496,6 +496,11 @@ async function handleButton(interaction) {
         allowedMentions: { parse: [] }
       });
     } catch (error) {
+      if (error.statusCode === 409) {
+        return showModal(interaction, `event_config:save:${id}:${extra}:${detail}`, 'Salvar com outro nome', [
+          editTextInput('name', 'Nome do modelo', `${(event.title || event.event_code).slice(0, 72)} cópia`, { maxLength: 80 })
+        ]);
+      }
       audit.createAuditLog({
         type: 'event_template_save_failed',
         actorId: interaction.user.id,
@@ -1092,10 +1097,10 @@ async function handleButton(interaction) {
           )
         ];
         inputs.splice(2, 0, editTextInput('scheduledTime', 'Data e hora (UTC)', event.scheduled_time, { required: Boolean(customMeta), maxLength: 80 }));
-        return showModal(interaction, `event:edit_info_modal:${eventId}`, 'Editar informacoes do evento', inputs);
+        return showModal(interaction, `event:edit_info_modal:${eventId}:${event.edit_revision}`, 'Editar informacoes do evento', inputs);
       }
       if (action === 'edit_slots') {
-        return showModal(interaction, `event:edit_slots_modal:${eventId}`, 'Editar vagas do evento', [
+        return showModal(interaction, `event:edit_slots_modal:${eventId}:${event.edit_revision}`, 'Editar vagas do evento', [
           editTextInput(
             'slots',
             'Tank, Healer, Suporte, DPS',

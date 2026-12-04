@@ -9,6 +9,9 @@ const sponsoredCtaBuilds = require('../modules/events/sponsoredCtaBuilds.service
 const { eventTypes, normalizeEventType } = require('../modules/events/eventTypes');
 const compositionRules = require('../modules/events/compositionRules');
 const eventTemplates = require('../modules/events/eventTemplates.service');
+const express = require('../modules/events/eventExpress.service');
+const { hasAnyRole } = require('../config/permissions');
+const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
 
 const ROLES = ['tank', 'healer', 'support', 'dps'];
 const QUALITIES = new Set(['Normal', 'Bom', 'Notável', 'Excelente', 'Obra-prima']);
@@ -143,16 +146,22 @@ function validateVisualEventInput(input) {
   };
 }
 
-async function actorContext(client, actorId) {
+async function actorContext(client, actorId, fresh = false) {
   const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
-  const member = guild.members.cache?.get(actorId) || await guild.members.fetch(actorId).catch(() => null);
+  const member = fresh
+    ? await guild.members.fetch({ user: actorId, force: true }).catch(() => null)
+    : guild.members.cache?.get(actorId) || await guild.members.fetch(actorId).catch(() => null);
   if (!member) throw actionError('Membro da staff não encontrado no Discord.', 403);
-  return { guild, member, interaction: { client, guild, member, user: { id: actorId } } };
+  return { guild, member, interaction: { client, guild, guildId: guild.id || ids.guildId, member, user: { id: actorId } } };
 }
 
 function slotLabel(slot, fields) {
   const requirement = `T${fields.tier}.${fields.enchantment}`;
   return [requirement, slot.weapon.name, slot.note].filter(Boolean).join(' · ').slice(0, 80);
+}
+
+function canAccessPingContent(guild, member) {
+  return Boolean(member && (member.id === guild.ownerId || hasAnyRole(member, ['caller', 'staff', 'adm'])));
 }
 
 async function createStaffVisualEvent(client, input) {
@@ -281,6 +290,8 @@ function pingContentBootstrap(actorId) {
     eventTypes,
     lastConfiguration: lastConfiguration(actorId),
     savedConfigurations: eventsRepo.listAllSavedEventConfigurations(actorId).map(eventTemplates.viewTemplate),
+    favorites: eventsRepo.listFavoriteEventTemplates(actorId)
+      .filter((template) => eventTemplates.canUseExpress(template)).map(eventTemplates.viewTemplate),
     limits: { maxSlots: MAX_SLOTS }
   };
 }
@@ -297,16 +308,58 @@ function savePublishedConfiguration(actorId, eventId, name) {
   return { ...saved, ...eventTemplates.viewTemplate(saved) };
 }
 
-function updatePublishedConfiguration(actorId, templateId, input, duplicate) {
-  return eventTemplates.viewTemplate(eventTemplates.editTemplate({ creatorId: actorId, templateId, input, duplicate }));
+function updatePublishedConfiguration(actorId, templateId, revision, input, duplicate) {
+  return eventTemplates.viewTemplate(eventTemplates.editTemplate({ creatorId: actorId, templateId, revision, input, duplicate }));
 }
 
-function deletePublishedConfiguration(actorId, templateId) {
-  if (!eventsRepo.deleteSavedEventConfiguration(actorId, templateId)) throw actionError('Configuração não encontrada.', 404);
+async function publishExpressEvent(client, input) {
+  const { guild, member, interaction } = await actorContext(client, input.actorId, true);
+  if (!canAccessPingContent(guild, member)) throw actionError('Você não tem permissão para criar eventos.', 403);
+  const templateId = Number(input.templateId);
+  if (!Number.isSafeInteger(templateId) || templateId <= 0) throw actionError('Modelo inválido.');
+  const scheduledTime = express.normalizeSchedule(input.date, input.time, undefined, { allowPast: true });
+  const requestId = express.favoriteRequestId(interaction.guildId, input.actorId, templateId, scheduledTime);
+  const existing = eventsRepo.getEventCreationRequest(requestId, input.actorId, interaction.guildId);
+  let event;
+  if (existing) {
+    event = await events.recoverQuickEventPublication(interaction, existing);
+  } else {
+    if (input.check) throw actionError('Esta publicação não foi encontrada.', 404);
+    if (parseAlbionEventTime(scheduledTime) <= new Date()) throw actionError('Escolha um horário UTC futuro.');
+    const config = express.readFavorite(input.actorId, templateId, input.revision);
+    const counts = Object.fromEntries(ROLES.map((role) => {
+      const value = input[role];
+      if (typeof value !== 'string' || !/^\d{1,2}$/.test(value)) throw actionError('Informe uma quantidade inteira para cada função.');
+      return [role, Number(value)];
+    }));
+    const draft = await express.prepareVisualDraft({
+      guild, guildId: interaction.guildId, creatorId: input.actorId, config, description: input.description, counts
+    });
+    draft.scheduledTime = scheduledTime;
+    event = await events.createVisualEventFromDraft(interaction, draft, requestId, { id: templateId, edit_revision: input.revision });
+  }
+  return {
+    code: event.event_code,
+    published: Boolean(event.message_id),
+    matchesPreview: ROLES.every((role) => Number(input[role]) === event[`${role}_slots`])
+      && String(input.description ?? '').replace(/\s+/g, ' ').trim() === String(event.description ?? '')
+      && matchesTemplateDetails(event, input.actorId, templateId),
+    url: event.message_id ? `https://discord.com/channels/${interaction.guildId}/${event.message_channel_id}/${event.message_id}` : null
+  };
+}
+
+function matchesTemplateDetails(event, actorId, templateId) {
+  const model = eventsRepo.getSavedEventTemplate(actorId, templateId);
+  return Boolean(model && event.title === model.title && event.location === model.location && event.content_type === model.content_type);
+}
+
+function deletePublishedConfiguration(actorId, templateId, revision) {
+  eventTemplates.requireTemplate(actorId, templateId);
+  eventsRepo.deleteSavedEventConfiguration(actorId, templateId, revision);
   return { deleted: true };
 }
 
 module.exports = {
-  createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration,
-  updatePublishedConfiguration, validateVisualEventInput
+  canAccessPingContent, createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration,
+  updatePublishedConfiguration, publishExpressEvent, validateVisualEventInput
 };

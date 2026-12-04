@@ -33,8 +33,9 @@ function requireTemplate(creatorId, templateId) {
   return template;
 }
 
-function editTemplate({ creatorId, templateId, input, duplicate = false }) {
-  const template = requireTemplate(creatorId, templateId);
+function editTemplate({ creatorId, templateId, revision, input, duplicate = false }) {
+  requireTemplate(creatorId, templateId);
+  const template = repo.assertEventTemplateRevision(creatorId, templateId, revision);
   const name = repo.normalizeEventTemplateName(input.name);
   const title = String(input.title ?? template.title).trim();
   const location = String(input.location ?? template.location ?? '').trim();
@@ -65,6 +66,7 @@ function viewTemplate(template) {
   return {
     id: template.id, name: template.name, contentType: template.content_type,
     title: template.title, location: template.location, description: template.requirements,
+    revision: template.edit_revision,
     favoriteTime: template.favorite_time_utc, expressCompatible: canUseExpress(template, configuration),
     configuration
   };

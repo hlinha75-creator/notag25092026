@@ -50,14 +50,15 @@ function fakeDiscord({ sender } = {}) {
   const records = { sends: 0, roles: 0 };
   const channel = {
     id: publishedId,
-    messages: { fetch: async () => messages },
+    messages: { fetch: async (query) => typeof query === 'string' ? messages.get(query) : messages },
     async send(payload) {
       records.sends += 1;
       const message = {
         id: String(200000 + records.sends),
         author: { id: botId },
         components: payload.components.map((part) => part.toJSON()),
-        payload
+        payload,
+        async edit(next) { this.payload = next; return this; }
       };
       if (sender) return sender(message, messages);
       messages.set(message.id, message);
@@ -66,8 +67,9 @@ function fakeDiscord({ sender } = {}) {
   };
   const guild = {
     id: guildId,
+    ownerId: userId,
     channels: { fetch: async () => forum },
-    roles: { create: async () => ({ id: String(++records.roles) }) }
+    roles: { create: async () => ({ id: String(++records.roles) }), fetch: async () => null }
   };
   const user = { id: userId };
   const base = {
@@ -89,8 +91,9 @@ function interaction(base, customId, options = {}) {
     ...base, customId, values: options.values,
     isButton: () => Boolean(options.button),
     isStringSelectMenu: () => Boolean(options.values),
+    isModalSubmit: () => Boolean(options.modal),
     fields: {
-      getTextInputValue: (field) => options[field],
+      getTextInputValue: (field) => options[field] ?? '',
       fields: new Map(Object.entries(options).map(([key, value]) => [key, { value }]))
     },
     update: async (payload) => { output.payload = payload; },
@@ -331,7 +334,7 @@ function favorite(name, favoriteTime, options = {}) {
   const saved = repo.saveEventConfiguration({
     creatorId: event.creator_id, eventId: event.id, kind: 'common', contentType: event.content_type, name
   });
-  return models.editTemplate({ creatorId: event.creator_id, templateId: saved.id, input: { name, favoriteTime } });
+  return models.editTemplate({ creatorId: event.creator_id, templateId: saved.id, revision: saved.edit_revision, input: { name, favoriteTime } });
 }
 
 async function panel(base) {
@@ -419,51 +422,140 @@ test('Discord edita e duplica o modelo existente sem regravar publicação ou co
   assert.equal(records.sends, 0);
 });
 
-test('site salva modelo, protege edição e duplicação com sessão e CSRF e atualiza o painel Discord', async (t) => {
-  clock(t);
-  const previous = fixture();
-  const staffId = '100000000000000009';
-  const client = {
-    guilds: {
-      fetch: async () => ({
-        ownerId: userId,
-        members: { fetch: async (id) => ({ id, roles: { cache: new Map([[require('../src/config/ids').roles.staff, {}]]) } }) }
-      })
-    }
-  };
+async function siteHarness(t, base, roleFor = () => require('../src/config/ids').roles.staff) {
+  const guild = base.guild;
+  const client = { ...base.client, guilds: { fetch: async () => guild } };
+  guild.members = { fetch: async (target) => {
+    const id = target.user ?? target;
+    return { id, guild, roles: { cache: new Map([[roleFor(id, target), {}]]) } };
+  } };
   const server = http.createServer(createRequestHandler(client));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const url = `http://127.0.0.1:${server.address().port}/api/staff/pingcontent`;
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
   function options(id) {
     const token = createSession({ id, username: 'Fixture' }, env.dashboardSessionSecret);
     const { csrf } = readSession(token, env.dashboardSessionSecret);
     return { csrf, headers: { cookie: `${SESSION_COOKIE}=${token}`, origin: new URL(env.dashboardBaseUrl).origin } };
   }
-  function action(action, data, id = userId, csrfOverride) {
+  function action(action, data, id = userId, csrfOverride, path = '/api/staff/pingcontent') {
     const { headers, csrf } = options(id);
-    return fetch(url, { method: 'POST', headers, body: new URLSearchParams({ action, csrf: csrfOverride ?? csrf, ...data }) });
+    return fetch(baseUrl + path, { method: 'POST', headers, body: new URLSearchParams({ action, csrf: csrfOverride ?? csrf, ...data }) });
   }
+  return { action, options, url: baseUrl + '/api/staff/pingcontent' };
+}
+
+test('site salva modelo, protege edição e duplicação com sessão e CSRF e atualiza o painel Discord', async (t) => {
+  clock(t);
+  const previous = fixture();
+  const staffId = '100000000000000009';
+  const { base, records } = fakeDiscord();
+  const { action, options, url } = await siteHarness(t, base);
   const save = await action('save_config', { eventId: previous.id, name: 'Modelo salvo pelo site' });
   assert.equal(save.status, 200);
   const { result: saved } = await save.json();
-  const input = { templateId: saved.id, name: saved.name, title: 'DG do site', location: 'Portal', favoriteTime: '22:15' };
+  const input = { templateId: saved.id, revision: saved.revision, name: saved.name, title: 'DG do site', location: 'Portal', favoriteTime: '22:15' };
   assert.equal((await action('update_config', input, userId, 'incorreto')).status, 403);
   assert.equal((await action('update_config', input, staffId)).status, 404);
   assert.equal((await action('update_config', { ...input, favoriteTime: '24:00' })).status, 400);
-  assert.equal((await action('update_config', input)).status, 200);
-  const { base, records } = fakeDiscord();
+  const update = await action('update_config', input);
+  assert.equal(update.status, 200);
+  const revision = (await update.json()).result.revision;
   const preview = (await panel(base)).payload;
   assert.match(preview.embeds[0].toJSON().description, /DG do site.*22:15 UTC/);
   assert.equal((await action('duplicate_config', input)).status, 409);
-  const duplicate = await action('duplicate_config', { ...input, name: 'Cópia site', favoriteTime: '' });
+  const duplicate = await action('duplicate_config', { ...input, revision, name: 'Cópia site', favoriteTime: '' });
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).result.favoriteTime, null);
   const get = await fetch(url, { headers: options(userId).headers });
   assert.equal(get.status, 200);
   assert.ok((await get.json()).savedConfigurations.some(({ id, favoriteTime }) => id === saved.id && favoriteTime === '22:15'));
-  assert.equal((await action('update_config', { ...input, favoriteTime: '' })).status, 200);
+  assert.equal((await action('update_config', { ...input, revision, favoriteTime: '' })).status, 200);
   const stale = await act(base, control(preview, 'confirm'));
   assert.match(stale.reply.content, /modelo favorito mudou/);
   assert.equal(records.sends, 0);
+});
+
+test('edição aberta no Discord não sobrescreve revisão salva no site, nem o contrário', async (t) => {
+  clock(t);
+  const { base } = fakeDiscord();
+  const { action } = await siteHarness(t, base);
+  const model = favorite('Conflito de modelos', '22:20');
+  const { modal } = await act(base, `event_model:edit:${model.id}`);
+  const discordFields = { name: model.name, title: 'Atualizado no Discord', location: model.location, favoriteTime: '22:20' };
+  const webFields = { ...discordFields, templateId: model.id, revision: model.edit_revision, title: 'Atualizado no site' };
+  const saved = await action('update_config', webFields);
+  assert.equal(saved.status, 200);
+  const staleDiscord = await act(base, modal.custom_id, discordFields);
+  assert.match(staleDiscord.reply.content, /modelo foi alterado/);
+  const refreshed = (await act(base, `event_model:edit:${model.id}`)).modal;
+  assert.match((await act(base, refreshed.custom_id, discordFields)).payload.content, /Atualizado no Discord/);
+  const staleSite = await action('update_config', { ...webFields, revision: (await saved.json()).result.revision });
+  assert.equal(staleSite.status, 409);
+  assert.equal((await action('save_config', { name: model.name, eventId: model.source_event_id })).status, 409);
+  assert.equal(repo.getSavedEventTemplate(userId, model.id).title, discordFields.title);
+});
+
+test('publicação expressa local usa a chave do Discord e recusa se a permissão caiu desde a leitura', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const owner = base.guild.ownerId;
+  const staff = require('../src/config/ids').roles.staff;
+  const member = require('../src/config/ids').roles.member;
+  const staffId = '100000000000000010';
+  const { action, options, url } = await siteHarness(t, base, (id, target) => id === staffId && target.force ? member : staff);
+  const model = favorite('Expressão conjunta', '22:00');
+  const disallowed = favorite('Outro autor', '22:00', { creatorId: staffId });
+  const noStaff = await fetch(url);
+  assert.equal(noStaff.status, 401);
+  assert.equal((await fetch(url, { headers: options(staffId).headers })).status, 200);
+  const input = { templateId: model.id, revision: model.edit_revision, date: '05/12/2026', time: '22:00',
+    description: 'IP 1.300', tank: '1', healer: '1', support: '1', dps: '3' };
+  assert.equal((await action('publish_express', { ...input, templateId: disallowed.id }, staffId)).status, 403);
+  assert.equal((await action('publish_express', { ...input, templateId: disallowed.id }, owner)).status, 404);
+  assert.equal((await action('publish_express', { ...input, revision: '0' })).status, 409);
+  assert.equal((await action('publish_express', { ...input, dps: '20' })).status, 400);
+  const discord = (await panel(base)).payload;
+  const published = await action('publish_express', input);
+  assert.equal(published.status, 200);
+  const { result } = await published.json();
+  assert.equal(result.matchesPreview, true);
+  const event = repo.getEventByCode(result.code);
+  assert.equal(event.description, input.description);
+  assert.equal(event.dps_slots, 3);
+  assert.equal(repo.listCustomEventSlots(event.id).length, 6);
+  assert.equal(repo.getSavedEventTemplate(userId, model.id).requirements, fields.description);
+  assert.match((await act(base, control(discord, 'confirm'))).payload.content, new RegExp(result.code));
+  const replay = await action('publish_express', { ...input, description: 'Outro texto' });
+  assert.equal((await replay.json()).result.matchesPreview, false);
+  assert.equal(records.sends, 1);
+  assert.equal(audited(event.id), 1);
+});
+
+test('informações de evento publicado sincronizam pelo mesmo serviço e formulário desatualizado recebe conflito', async (t) => {
+  clock(t);
+  const { base, messages } = fakeDiscord();
+  const { action } = await siteHarness(t, base);
+  const model = favorite('Publicação editável', '21:00');
+  const input = { templateId: model.id, revision: model.edit_revision, date: '05/12/2026', time: '21:00',
+    description: 'Prévia original', tank: '1', healer: '1', support: '0', dps: '2' };
+  const created = (await (await action('publish_express', input)).json()).result;
+  const original = repo.getEventByCode(created.code);
+  const discordModal = (await act(base, `event:edit_info:${original.id}:main`, { button: true })).modal;
+  const webFields = { eventId: original.id, revision: original.edit_revision, title: original.title, description: 'Alterado no site', location: original.location,
+    scheduledTime: original.scheduled_time, contentType: original.content_type, audience: 'public',
+    tankSlots: '1', healerSlots: '1', supportSlots: '0', dpsSlots: '2' };
+  const edit = await action('edit', webFields, userId, undefined, '/api/staff/events');
+  assert.equal(edit.status, 200, JSON.stringify(await edit.json()));
+  assert.match(messages.get(original.message_id).payload.embeds[0].toJSON().description, /Alterado no site/);
+  const stale = await act(base, discordModal.custom_id, { modal: true, title: original.title, description: 'Formulário antigo' });
+  assert.match(stale.payload.content, /evento mudou/);
+  const fresh = (await act(base, `event:edit_info:${original.id}:main`, { button: true })).modal;
+  const edited = await act(base, fresh.custom_id, {
+    modal: true, title: original.title, description: 'Alterado no Discord', location: original.location, scheduledTime: original.scheduled_time
+  });
+  assert.match(edited.payload.content, /atualizado/);
+  const staleSite = await action('edit', { ...webFields, revision: original.edit_revision + 1 }, userId, undefined, '/api/staff/events');
+  assert.equal(staleSite.status, 409);
+  assert.equal(repo.getEvent(original.id).description, 'Alterado no Discord');
 });

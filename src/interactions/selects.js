@@ -164,7 +164,8 @@ async function handleSelect(interaction) {
     }
     const templateId = interaction.values[0];
     if (action === 'delete') {
-      if (!eventsRepo.deleteSavedEventConfiguration(interaction.user.id, templateId)) {
+      const [deleteId, revision] = templateId.split(':');
+      if (!eventsRepo.deleteSavedEventConfiguration(interaction.user.id, deleteId, revision ?? null)) {
         return interaction.reply({ content: 'Essa configuração já não existe.', flags: MessageFlags.Ephemeral });
       }
       const remaining = eventsRepo.listSavedEventConfigurations(interaction.user.id, id, messageId, 25);
@@ -695,7 +696,7 @@ function savedEventConfigurationsPayload(kind, contentType, saved, notice = '') 
       new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
         .setCustomId(`event_saved:delete:${kind}:${contentType}`)
         .setPlaceholder('Excluir uma configuração salva')
-        .addOptions(options)),
+        .addOptions(options.map((option, index) => ({ ...option, value: `${option.value}:${saved[index].edit_revision}` })))),
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`event_create:new:${kind}:${contentType}`).setLabel('Criar do zero').setStyle(ButtonStyle.Secondary)
       )

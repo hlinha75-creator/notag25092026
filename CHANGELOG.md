@@ -1,5 +1,11 @@
 # Changelog
 
+## Eventos V2 · Incremento 3
+
+- O criador visual do site abre os favoritos do Discord com prévia automática e controles de data, hora, requisitos e vagas. A prévia usa UTC e o fuso do navegador.
+- A publicação pelo site e pelo Discord usa a mesma chave por ocorrência. Formulários de modelo e de edição de eventos rejeitam revisões desatualizadas.
+- A migração 96 acrescenta versões de edição e preserva as migrações 94 e 95.
+
 ## Eventos V2 · Incremento 2
 
 - O painel privado abre na prévia do favorito atualizado mais recentemente. Hoje e amanhã usam a hora favorita do modelo, e a publicação exige confirmação explícita.

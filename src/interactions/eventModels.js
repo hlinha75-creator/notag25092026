@@ -68,7 +68,7 @@ function textInput(id, label, maxLength, value, { required = true, paragraph = f
 
 function editor(template, duplicate) {
   const modal = new ModalBuilder()
-    .setCustomId(`event_model:${duplicate ? 'copy' : 'save'}:${template.id}`)
+    .setCustomId(`event_model:${duplicate ? 'copy' : 'save'}:${template.id}:${template.edit_revision}`)
     .setTitle(duplicate ? 'Duplicar modelo' : 'Editar modelo')
     .addComponents(
       textInput('name', 'Nome do modelo', 80, duplicate ? `${template.name.slice(0, 72)} cópia` : template.name),
@@ -87,7 +87,7 @@ async function handle(interaction) {
   if (!interaction.guildId || !can(interaction.member, 'createEvent')) {
     return interaction.reply({ content: 'Você não tem permissão para gerenciar modelos.', flags: MessageFlags.Ephemeral });
   }
-  const [, action, id] = interaction.customId.split(':');
+  const [, action, id, revision] = interaction.customId.split(':');
   const creatorId = interaction.user.id;
   if (action === 'list') return interaction.reply({ ...modelList(creatorId), flags: MessageFlags.Ephemeral });
   if (action === 'page') return interaction.update(modelList(creatorId, Number(id)));
@@ -101,7 +101,7 @@ async function handle(interaction) {
     // The favorite field is optional and only displayed on compatible models.
     const favorite = interaction.fields.fields.get('favoriteTime');
     if (favorite) input.favoriteTime = favorite.value;
-    const saved = models.editTemplate({ creatorId, templateId: template.id, input, duplicate: action === 'copy' });
+    const saved = models.editTemplate({ creatorId, templateId: template.id, revision, input, duplicate: action === 'copy' });
     return interaction.update(details(saved));
   }
 }
