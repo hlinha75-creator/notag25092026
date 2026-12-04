@@ -574,6 +574,7 @@ async function initialize() {
         return latest.favorites || [];
       }
     });
+    window.mountEventSeries({ allowed: data.permissions?.express === true, act: configurationAction });
     renderSlots();
     restoreLocalDraft();
   } catch (error) {

@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const http = require('node:http');
+const { execFileSync } = require('node:child_process');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-quick-event-'));
 process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
@@ -15,6 +16,8 @@ const rules = require('../src/modules/events/compositionRules');
 const repo = require('../src/modules/events/events.repository');
 const events = require('../src/modules/events/events.service');
 const models = require('../src/modules/events/eventTemplates.service');
+const series = require('../src/modules/events/eventSeries.service');
+const seriesRepo = require('../src/modules/events/eventSeries.repository');
 const env = require('../src/config/env');
 const { createRequestHandler } = require('../src/web/server');
 const { SESSION_COOKIE, createSession, readSession } = require('../src/web/auth');
@@ -69,12 +72,13 @@ function fakeDiscord({ sender } = {}) {
     id: guildId,
     ownerId: userId,
     channels: { fetch: async () => forum },
-    roles: { create: async () => ({ id: String(++records.roles) }), fetch: async () => null }
+    roles: { create: async () => ({ id: String(++records.roles) }), fetch: async () => null },
+    members: { fetch: async ({ user }) => ({ id: user, guild: { ownerId: userId } }) }
   };
   const user = { id: userId };
   const base = {
     guild, guildId, user, member: { id: userId, guild: { ownerId: userId } },
-    client: { user: { id: botId }, channels: { fetch: async () => channel } },
+    client: { user: { id: botId }, channels: { fetch: async () => channel }, guilds: { fetch: async () => guild } },
     isChatInputCommand: () => false,
     isButton: () => false,
     isStringSelectMenu: () => false,
@@ -558,4 +562,193 @@ test('informações de evento publicado sincronizam pelo mesmo serviço e formul
   const staleSite = await action('edit', { ...webFields, revision: original.edit_revision + 1 }, userId, undefined, '/api/staff/events');
   assert.equal(staleSite.status, 409);
   assert.equal(repo.getEvent(original.id).description, 'Alterado no Discord');
+});
+
+function seriesContext(base) {
+  return { actorId: base.user.id, guildId: base.guildId, member: base.member };
+}
+
+function seriesInput(model, overrides = {}) {
+  return { templateId: model.id, templateRevision: model.edit_revision,
+    start: '2026-12-05', end: '2026-12-14', days: ['6', '1'], times: '22:00, 23:00',
+    ...overrides };
+}
+
+function seriesAction(harness, action, input = {}, actor) {
+  return harness.action(`series_${action}`, { payload: JSON.stringify(input) }, actor);
+}
+
+test('recorrência UTC grava todos os rascunhos, sobrevive a novo processo e impede sobreposição', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const ctx = seriesContext(base);
+  const model = favorite('Programação de duas semanas', '22:00');
+  const before = requestCount();
+  const data = series.create(ctx, seriesInput(model));
+  assert.equal(data.status, 'draft');
+  assert.equal(data.occurrences.length, 8);
+  assert.equal(data.occurrences[0].at, '2026-12-05T22:00:00.000Z');
+  assert.equal(data.occurrences.at(-1).at, '2026-12-14T23:00:00.000Z');
+  assert.equal(series.create(ctx, seriesInput(model, { times: ['23:00', '22:00', '22:00'], days: [1, 6] })).id, data.id);
+  assert.throws(() => series.create(ctx, seriesInput(model, { end: '2026-12-10' })), { statusCode: 409 });
+  assert.throws(() => series.create(ctx, seriesInput(model, { start: '31/11/2026' })), /Data inválida/);
+  assert.throws(() => series.create(ctx, seriesInput(model, { times: '24:00' })), /HH:mm/);
+  assert.throws(() => series.create(ctx, seriesInput(model, { end: '2027-12-05' })), /12 semanas/);
+  assert.throws(() => series.create(ctx, seriesInput(model, { end: '2027-01-05', days: [0, 1, 2, 3, 4, 5, 6] })), /40 ocorrências/);
+  assert.throws(() => series.get({ ...ctx, member: { id: userId } }, data.id), { statusCode: 403 });
+  const restored = execFileSync(process.execPath, ['-e', `
+    const service = require('./src/modules/events/eventSeries.service');
+    const ctx = JSON.parse(process.argv[1]);
+    const series = service.get(ctx, Number(process.argv[2]), new Date(process.argv[3]));
+    process.stdout.write(JSON.stringify(series));
+  `, JSON.stringify(ctx), String(data.id), new Date(now).toISOString()], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(restored), data);
+  await series.processDue(base.client);
+  assert.equal(requestCount(), before);
+  assert.equal(records.sends, 0);
+});
+
+test('Discord e site disputam pela mesma revisão de série e tratam exceções individuais', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const model = favorite('Série compartilhada', '22:00');
+  const harness = await siteHarness(t, base);
+  const entry = (await act(base, 'event_series:open')).reply;
+  assert.match(entry.content, /24 horas/);
+  const { payload: menu } = await act(base, 'event_series:new');
+  assert.ok(menu.components[0].toJSON().components[0].options.some((item) => item.value === `${model.id}:${model.edit_revision}`));
+  const daySelect = (await act(base, 'event_series:model', { values: [`${model.id}:${model.edit_revision}`] })).payload;
+  const dayId = daySelect.components[0].toJSON().components[0].custom_id;
+  const modal = (await act(base, dayId, { values: ['6', '1'] })).modal;
+  const input = seriesInput(model);
+  const draft = await act(base, modal.custom_id, { start: input.start, end: input.end, times: input.times });
+  assert.match(draft.payload.embeds[0].toJSON().description, /23:00 UTC/);
+  assert.match(draft.payload.embeds[0].toJSON().description, /<t:/);
+  const webCreation = await seriesAction(harness, 'create', input);
+  const { result: data } = await webCreation.json();
+  const start = data.occurrences[0];
+  const edited = await seriesAction(harness, 'occurrence', { id: data.id, revision: data.revision,
+    occurrenceId: start.id, date: '2026-12-05', time: '21:30', description: 'Encontro mais cedo' });
+  assert.equal(edited.status, 200);
+  const { result: moved } = await edited.json();
+  const stale = await act(base, `event_series:confirm:${data.id}:${data.revision}`);
+  assert.match(stale.reply.content, /já foi alterada/);
+  const next = data.occurrences[1];
+  const cancel = await act(base, `event_series:cancel:${data.id}:${moved.revision}:${next.id}`);
+  assert.match(cancel.payload.embeds[0].toJSON().description, /Cancelada/);
+  const after = (await (await seriesAction(harness, 'get', { id: data.id })).json()).result;
+  assert.equal(after.occurrences[0].description, 'Encontro mais cedo');
+  assert.equal(after.occurrences[1].state, 'cancelled');
+  assert.equal((await seriesAction(harness, 'suspend', { id: data.id, revision: moved.revision })).status, 409);
+  assert.equal((await seriesAction(harness, 'get', { id: data.id }, 'different-member')).status, 404);
+  const missingRevision = await seriesAction(harness, 'confirm', { id: data.id });
+  assert.equal(missingRevision.status, 409);
+  assert.equal(records.sends, 0);
+});
+
+test('agendador concorre sem duplicar, reconcilia envio ambíguo e preserva eventos concluídos', async (t) => {
+  clock(t);
+  t.mock.method(console, 'error', () => {});
+  let accepted;
+  const { base, records, messages } = fakeDiscord({
+    async sender(message, stored) {
+      if (!accepted) {
+        accepted = message;
+        throw new Error('timeout depois de aceitar');
+      }
+      stored.set(message.id, message);
+      return message;
+    }
+  });
+  const ctx = seriesContext(base);
+  const template = favorite('Retomada persistente', '22:00');
+  const input = seriesInput(template, { times: '22:00' });
+  const draft = series.create(ctx, input);
+  const confirmed = series.setState(ctx, draft.id, draft.revision, 'active');
+  const before = requestCount();
+  const fixed = () => new Date(now);
+  await Promise.all([series.processDue(base.client, { clock: fixed }), series.processDue(base.client, { clock: fixed })]);
+  assert.equal(records.sends, 1);
+  assert.equal(requestCount(), before + 1);
+  assert.equal(series.get(ctx, draft.id).occurrences[0].state, 'verifying');
+  const row = seriesRepo.occurrence(draft.occurrences[0].id);
+  assert.ok(row.next_attempt_at);
+  messages.set(accepted.id, accepted);
+  const freshModulePath = require.resolve('../src/modules/events/eventSeries.service');
+  delete require.cache[freshModulePath];
+  const restarted = require(freshModulePath);
+  await restarted.processDue(base.client, { clock: () => new Date(now + 2 * 60_000) });
+  const published = restarted.get(ctx, draft.id).occurrences[0];
+  assert.equal(published.state, 'published');
+  assert.equal(records.sends, 1);
+  assert.equal(audited(published.eventId), 1);
+  repo.updateEvent(published.eventId, { status: 'finished' });
+  const completed = repo.getEvent(published.eventId);
+  const finances = db.prepare('SELECT * FROM balance_transactions').all();
+  const revised = restarted.editRule(ctx, draft.id, confirmed.revision, { ...input, days: ['1'], times: '21:00' });
+  assert.equal(revised.status, 'draft');
+  assert.ok(revised.occurrences.some((item) => item.eventId === published.eventId));
+  assert.throws(() => restarted.editOccurrence(ctx, draft.id, revised.revision, published.id, { cancel: true }), { statusCode: 409 });
+  restarted.setState(ctx, draft.id, revised.revision, 'suspended');
+  await restarted.processDue(base.client, { clock: () => new Date('2026-12-07T20:00:00Z') });
+  assert.equal(records.sends, 1);
+  assert.deepEqual(repo.getEvent(published.eventId), completed);
+  assert.deepEqual(db.prepare('SELECT * FROM balance_transactions').all(), finances);
+});
+
+test('suspensão vence reserva simultânea e falha antes do envio recomeça com a mesma chave', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const ctx = seriesContext(base);
+  const model = favorite('Suspensão concorrente', '22:00');
+  const draft = series.create(ctx, seriesInput(model, { times: '22:00' }));
+  const active = series.setState(ctx, draft.id, draft.revision, 'active');
+  const realFetch = base.guild.channels.fetch;
+  let entered;
+  let resume;
+  const blocked = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { resume = resolve; });
+  base.guild.channels.fetch = async (...args) => { entered(); await gate; return realFetch(...args); };
+  const before = requestCount();
+  const job = series.processDue(base.client);
+  await blocked;
+  const suspended = series.setState(ctx, draft.id, active.revision, 'suspended');
+  resume();
+  await job;
+  assert.equal(requestCount(), before);
+  assert.equal(records.sends, 0);
+  base.guild.channels.fetch = async () => { throw new Error('fórum temporariamente indisponível'); };
+  series.setState(ctx, draft.id, suspended.revision, 'active');
+  const logger = { error: t.mock.fn() };
+  await series.processDue(base.client, { logger });
+  assert.equal(logger.error.mock.callCount(), 1);
+  assert.equal(series.get(ctx, draft.id).occurrences[0].state, 'retry');
+  assert.equal(requestCount(), before);
+  base.guild.channels.fetch = realFetch;
+  await series.processDue(base.client, { clock: () => new Date(now + 2 * 60_000) });
+  assert.equal(series.get(ctx, draft.id).occurrences[0].state, 'published');
+  assert.equal(requestCount(), before + 1);
+  assert.equal(records.sends, 1);
+});
+
+test('alterar uma ocorrência ativa exige reconfirmar só aquela data e conserva o restante', async (t) => {
+  clock(t);
+  const { base, records } = fakeDiscord();
+  const ctx = seriesContext(base);
+  const model = favorite('Ajuste individual ativo', '22:00');
+  const draft = series.create(ctx, seriesInput(model, { end: '2026-12-05', days: ['6'] }));
+  const active = series.setState(ctx, draft.id, draft.revision, 'active');
+  const edited = series.editOccurrence(ctx, active.id, active.revision, active.occurrences[0].id, {
+    date: '2026-12-05', time: '21:00'
+  });
+  assert.equal(edited.status, 'active');
+  assert.equal(edited.occurrences[0].requiresConfirmation, true);
+  assert.equal(edited.occurrences[1].requiresConfirmation, false);
+  await series.processDue(base.client);
+  assert.equal(records.sends, 1);
+  assert.deepEqual(series.get(ctx, active.id).occurrences.map((item) => item.state), ['draft', 'published']);
+  const reconfirmed = series.setState(ctx, edited.id, edited.revision, 'active');
+  assert.equal(reconfirmed.occurrences[0].requiresConfirmation, false);
+  await series.processDue(base.client);
+  assert.equal(records.sends, 2);
 });

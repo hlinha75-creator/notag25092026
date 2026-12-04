@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Eventos V2 · Incremento 4
+
+- `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
+- Dois trabalhadores disputam a mesma reserva. O teste simula falha antes do envio, perda da resposta após envio, recuperação sem reenviar e suspensão enquanto uma publicação ainda está sendo preparada.
+- A edição individual aguarda nova confirmação sem pausar as outras datas. Revisar ou suspender uma série preserva o evento concluído e o ledger financeiro do cenário.
+
 | Comportamento | Evidência automatizada |
 |---|---|
 | Saque duplicado e saldo insuficiente | `test/notag.local.test.js` e `test/webDashboard.test.js` |

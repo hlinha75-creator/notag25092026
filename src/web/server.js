@@ -13,7 +13,7 @@ const { cancelPortalWithdraw, editPortalWithdraw, requestPortalWithdraw } = requ
 const { manageStaffEvent } = require('./staff-events.service');
 const {
   canAccessPingContent, createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration, updatePublishedConfiguration,
-  publishExpressEvent
+  publishExpressEvent, manageEventSeries
 } = require('./pingcontent.service');
 const { manageStaffWithdraw } = require('./staff-finance.service');
 const { getRegistrationQueue, manageStaffRegistration } = require('./staff-registration.service');
@@ -613,6 +613,11 @@ function createRequestHandler(client, options = {}) {
             return json(res, 200, { result: deletePublishedConfiguration(session.id, form.get('templateId'), form.get('revision')) }, isProduction);
           }
           const configAction = form.get('action');
+          if (configAction?.startsWith('series_')) {
+            const input = JSON.parse(form.get('payload') || '{}');
+            const result = await manageEventSeries(client, session.id, configAction.slice(7), input);
+            return json(res, 200, { result }, isProduction);
+          }
           if (['publish_express', 'check_express'].includes(configAction)) {
             const fields = Object.fromEntries(['templateId', 'revision', 'date', 'time', 'description', 'tank', 'healer', 'support', 'dps']
               .map((key) => [key, form.get(key)]));

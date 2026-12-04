@@ -10,6 +10,7 @@ const { eventTypes, normalizeEventType } = require('../modules/events/eventTypes
 const compositionRules = require('../modules/events/compositionRules');
 const eventTemplates = require('../modules/events/eventTemplates.service');
 const express = require('../modules/events/eventExpress.service');
+const series = require('../modules/events/eventSeries.service');
 const { hasAnyRole } = require('../config/permissions');
 const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
 
@@ -348,6 +349,23 @@ async function publishExpressEvent(client, input) {
   };
 }
 
+async function manageEventSeries(client, actorId, action, input) {
+  const { guild, member, interaction } = await actorContext(client, actorId, true);
+  if (!canAccessPingContent(guild, member)) throw actionError('Você não tem permissão para gerenciar séries.', 403);
+  const ctx = { actorId, guildId: interaction.guildId, member };
+  if (action === 'list') return series.list(ctx);
+  if (action === 'get') return series.get(ctx, input.id);
+  if (action === 'create') return series.create(ctx, input);
+  if (action === 'edit') return series.editRule(ctx, input.id, input.revision ?? null, input);
+  if (action === 'confirm' || action === 'suspend') {
+    return series.setState(ctx, input.id, input.revision ?? null, action === 'confirm' ? 'active' : 'suspended');
+  }
+  if (action === 'occurrence' || action === 'cancel') {
+    return series.editOccurrence(ctx, input.id, input.revision ?? null, input.occurrenceId, { ...input, cancel: action === 'cancel' });
+  }
+  throw actionError('Ação de recorrência inválida.');
+}
+
 function matchesTemplateDetails(event, actorId, templateId) {
   const model = eventsRepo.getSavedEventTemplate(actorId, templateId);
   return Boolean(model && event.title === model.title && event.location === model.location && event.content_type === model.content_type);
@@ -361,5 +379,5 @@ function deletePublishedConfiguration(actorId, templateId, revision) {
 
 module.exports = {
   canAccessPingContent, createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration,
-  updatePublishedConfiguration, publishExpressEvent, validateVisualEventInput
+  updatePublishedConfiguration, publishExpressEvent, manageEventSeries, validateVisualEventInput
 };

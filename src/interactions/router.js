@@ -4,6 +4,7 @@ const { handleModal } = require('./modals');
 const { handleSelect, openAdvancedEventType } = require('./selects');
 const quickEvent = require('./quickEvent');
 const eventModels = require('./eventModels');
+const eventSeries = require('./eventSeries');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const missions = require('../modules/missions/missions.service');
@@ -20,6 +21,7 @@ async function handleInteraction(interaction) {
       return await quickEvent.handle(interaction, openAdvancedEventType);
     }
     if (interaction.customId?.startsWith('event_model:')) return await eventModels.handle(interaction);
+    if (interaction.customId?.startsWith('event_series:')) return await eventSeries.handle(interaction);
     if (interaction.isButton()) {
       if (interaction.customId.startsWith('temp_voice:')) return await temporaryVoice.handleButton(interaction);
       if (interaction.customId.startsWith('caller_schedule:')) return await callerSchedule.handleButton(interaction);

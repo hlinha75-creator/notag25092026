@@ -898,7 +898,7 @@ async function createCustomEventFromDraft(interaction, draft) {
   return repo.getEvent(event.id);
 }
 
-async function createVisualEventFromDraft(interaction, draft, requestId = null, template = null) {
+async function createVisualEventFromDraft(interaction, draft, requestId = null, template = null, beforeClaim = null) {
   if (!usesVisualComposition(draft.contentType)) {
     throw new Error('Este rascunho nao pertence a um evento com composicao visual.');
   }
@@ -926,7 +926,7 @@ async function createVisualEventFromDraft(interaction, draft, requestId = null, 
     supportSlots: draft.composition.support,
     dpsSlots: draft.composition.dps,
     contentType: draft.contentType,
-    ...(requestId ? { requestId, visualEvent, template } : {})
+    ...(requestId ? { requestId, visualEvent, template, beforeClaim } : {})
   });
   if (requestId) return event;
   repo.createVisualEventBuildMeta({ ...visualEvent, eventId: event.id });
@@ -1059,6 +1059,7 @@ async function createEventFromFields(interaction, fields) {
       const existing = repo.getEventCreationRequest(requestId, creatorId, interaction.guildId);
       if (existing) return { event: existing, claimed: false };
       if (fields.template) repo.assertEventTemplateRevision(creatorId, fields.template.id, fields.template.edit_revision);
+      fields.beforeClaim?.();
     }
     const created = repo.createEvent({
       creatorId,

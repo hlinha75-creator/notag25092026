@@ -34,6 +34,7 @@ function typeMenuPayload() {
         .setPlaceholder('Selecione o tipo do evento').addOptions(eventTypes.discordOptions())),
       row(
         managementButton(),
+        seriesButton(),
         new ButtonBuilder().setLabel('Abrir criador visual no site').setURL(`${env.dashboardPublicBaseUrl}/pingcontent`).setStyle(ButtonStyle.Link),
         new ButtonBuilder().setLabel('Planilha de composições').setURL(compositionRules.COMPOSITION_SHEET_URL).setStyle(ButtonStyle.Link)
       )
@@ -43,6 +44,10 @@ function typeMenuPayload() {
 
 function managementButton() {
   return new ButtonBuilder().setCustomId('event_model:list').setLabel('Meus modelos').setStyle(ButtonStyle.Secondary);
+}
+
+function seriesButton() {
+  return new ButtonBuilder().setCustomId('event_series:open').setLabel('Programar série').setStyle(ButtonStyle.Secondary);
 }
 
 async function openPanel(interaction) {
@@ -230,7 +235,7 @@ function favoriteRows(session) {
     ...(favorites.length > 1 || (favorites.length && !session.favorite) ? [row(...favorites.map((favorite) => (
       button(`favorite_${favorite.id}`, session, favorite.name).setDisabled(favorite.id === session.favorite?.id)
     )))] : []),
-    row(button('type_menu', session, 'Fluxo completo'), managementButton())
+    row(button('type_menu', session, 'Fluxo completo'), managementButton(), seriesButton())
   ];
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Eventos V2 · Incremento 4
+
+- Discord e site permitem programar séries com modelos compartilhados, múltiplos dias e horários UTC, prévia e confirmação explícita.
+- A série pode ser suspensa. Uma ocorrência futura ainda não publicada pode ser ajustada ou cancelada. A migração 97 persiste as séries e reutiliza a reserva da migração 94.
+
 ## Eventos V2 · Incremento 3
 
 - O criador visual do site abre os favoritos do Discord com prévia automática e controles de data, hora, requisitos e vagas. A prévia usa UTC e o fuso do navegador.

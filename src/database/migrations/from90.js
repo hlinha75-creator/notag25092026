@@ -137,5 +137,44 @@ module.exports = [
         BEGIN UPDATE events SET edit_revision = OLD.edit_revision + 1 WHERE id = NEW.id; END;
       `);
     }
+  },
+  {
+    version: 97,
+    name: 'recurring_event_series',
+    up(db) {
+      db.exec(`
+        CREATE TABLE event_series (
+          id INTEGER PRIMARY KEY,
+          guild_id TEXT NOT NULL,
+          creator_id TEXT NOT NULL,
+          template_id INTEGER NOT NULL,
+          template_name TEXT NOT NULL,
+          snapshot_json TEXT NOT NULL,
+          rule_json TEXT NOT NULL,
+          request_key TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','suspended')),
+          revision INTEGER NOT NULL DEFAULT 1,
+          UNIQUE (guild_id, creator_id, request_key)
+        );
+        CREATE TABLE event_occurrences (
+          id INTEGER PRIMARY KEY,
+          series_id INTEGER NOT NULL REFERENCES event_series(id),
+          original_at TEXT NOT NULL,
+          scheduled_at TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned','excluded','cancelled')),
+          is_exception INTEGER NOT NULL DEFAULT 0,
+          needs_confirmation INTEGER NOT NULL DEFAULT 0,
+          description TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT,
+          last_failure TEXT,
+          UNIQUE (series_id, original_at)
+        );
+        CREATE UNIQUE INDEX idx_event_occurrences_one_planned
+          ON event_occurrences(request_id) WHERE state = 'planned';
+        CREATE INDEX idx_event_occurrences_due ON event_occurrences(state, scheduled_at);
+      `);
+    }
   }
 ];

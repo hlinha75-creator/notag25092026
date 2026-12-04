@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Criar evento visual — Notag</title>
-  <link rel="stylesheet" href="/assets/pingcontent.css?v=20261204-2">
+  <link rel="stylesheet" href="/assets/pingcontent.css?v=20261204-3">
   <script src="/assets/eventExpress.js?v=20261204-2" defer></script>
-  <script src="/assets/pingcontent.js?v=20261204-2" defer></script>
+  <script src="/assets/eventSeries.js?v=20261204-3" defer></script>
+  <script src="/assets/pingcontent.js?v=20261204-3" defer></script>
 </head>
 <body class="pc-body">
   <header class="pc-header">
@@ -70,6 +71,59 @@
           <a class="pc-link" href="#pingcontent-form">Fluxo completo</a>
         </div>
       </form>
+    </section>
+    <section id="event-series" class="pc-panel pc-express pc-series" aria-labelledby="series-title" hidden>
+      <header class="pc-express-heading">
+        <div><h2 id="series-title">Séries de eventos</h2><p>Programe várias datas. Após confirmar, os anúncios saem nas 24 horas anteriores ao evento.</p></div>
+        <button id="series-load" type="button" class="pc-button pc-button-soft">Abrir programação</button>
+      </header>
+      <p id="series-feedback" class="pc-express-status" role="status"></p>
+      <div id="series-controls" hidden>
+        <div class="pc-express-actions">
+          <label class="pc-field"><span>Minhas séries</span><select id="series-saved"><option value="">Escolha uma série</option></select></label>
+          <button id="series-new" type="button" class="pc-button pc-button-soft">Nova série</button>
+        </div>
+        <form id="series-rule" hidden>
+          <label class="pc-field"><span>Modelo existente</span><select name="template" required></select></label>
+          <div class="pc-express-pair">
+            <label class="pc-field"><span>Início (UTC)</span><input name="start" type="date" required></label>
+            <label class="pc-field"><span>Fim (UTC)</span><input name="end" type="date" required></label>
+          </div>
+          <fieldset class="pc-series-days">
+            <legend>Dias da semana (UTC)</legend>
+            <label><input name="days" type="checkbox" value="1"> Seg</label><label><input name="days" type="checkbox" value="2"> Ter</label>
+            <label><input name="days" type="checkbox" value="3"> Qua</label><label><input name="days" type="checkbox" value="4"> Qui</label>
+            <label><input name="days" type="checkbox" value="5"> Sex</label><label><input name="days" type="checkbox" value="6"> Sáb</label>
+            <label><input name="days" type="checkbox" value="0"> Dom</label>
+          </fieldset>
+          <label class="pc-field"><span>Horários (UTC, separados por vírgula)</span><input name="times" placeholder="20:00, 22:00" maxlength="35" required></label>
+          <div class="pc-express-actions"><button type="submit" class="pc-button pc-button-primary">Gerar prévia e rascunhos</button></div>
+        </form>
+        <div id="series-preview" hidden>
+          <h3 id="series-name"></h3>
+          <p id="series-summary"></p>
+          <div class="pc-express-actions">
+            <button id="series-confirm" type="button" class="pc-button pc-button-primary">Confirmar programação</button>
+            <button id="series-edit" type="button" class="pc-button pc-button-soft">Editar futuras</button>
+            <button id="series-suspend" type="button" class="pc-button pc-button-soft">Suspender futuras</button>
+            <button id="series-refresh" type="button" class="pc-button pc-button-soft">Atualizar status</button>
+          </div>
+          <ol id="series-occurrences"></ol>
+        </div>
+      </div>
+      <dialog class="pc-model-dialog" id="series-occurrence-dialog" aria-labelledby="series-occurrence-title">
+        <form id="series-occurrence">
+          <h3 id="series-occurrence-title">Editar ocorrência</h3>
+          <div class="pc-express-pair">
+            <label class="pc-field"><span>Data (UTC)</span><input name="date" type="date" required></label>
+            <label class="pc-field"><span>Hora (UTC)</span><input name="time" type="time" required></label>
+          </div>
+          <label class="pc-field"><span>Requisitos</span><textarea name="description" rows="3" maxlength="1000"></textarea></label>
+          <p id="series-occurrence-feedback" role="alert"></p>
+          <div class="pc-express-actions"><button type="submit" class="pc-button pc-button-primary">Salvar ocorrência</button>
+            <button id="series-occurrence-close" type="button" class="pc-button pc-button-soft">Voltar</button></div>
+        </form>
+      </dialog>
     </section>
     <dialog class="pc-model-dialog" id="model-dialog" aria-labelledby="model-dialog-title">
       <form id="model-editor">
