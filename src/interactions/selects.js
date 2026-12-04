@@ -23,6 +23,17 @@ const customEventWeaponCatalog = require('../modules/events/customEventWeaponCat
 const compositionRules = require('../modules/events/compositionRules');
 const weaponSelectionModes = require('../modules/events/weaponSelectionModes');
 const eventTemplateComponents = require('../modules/events/eventTemplates.components');
+const quickEvent = require('./quickEvent');
+
+function openAdvancedEventType(interaction, contentType, saved, recent) {
+  const kind = eventTypes.creationKindFor(contentType);
+  saved ??= eventsRepo.listSavedEventConfigurations(interaction.user.id, kind, contentType, 25);
+  if (saved.length) return interaction.update({ ...savedEventConfigurationsPayload(kind, contentType, saved), embeds: [] });
+  recent ??= eventsRepo.listRecentEventConfigurations(interaction.user.id, kind, 5, contentType);
+  if (recent.length) return interaction.update({ ...eventTypeReusePayload(kind, contentType, recent), embeds: [] });
+  if (['raid', 'world'].includes(kind)) return interaction.update(specialWeaponModePayload(kind, contentType));
+  return showEventTemplateModal(interaction, kind, null, contentType);
+}
 
 async function handleSelect(interaction) {
   const [scope, action, id, messageId, extra] = interaction.customId.split(':');
@@ -37,11 +48,8 @@ async function handleSelect(interaction) {
     const contentType = eventTypes.normalizeEventType(interaction.values[0]);
     const kind = eventTypes.creationKindFor(contentType);
     const saved = eventsRepo.listSavedEventConfigurations(interaction.user.id, kind, contentType, 25);
-    if (saved.length) return interaction.update(savedEventConfigurationsPayload(kind, contentType, saved));
-    const recent = eventsRepo.listRecentEventConfigurations(interaction.user.id, kind, 5, contentType);
-    if (recent.length) return interaction.update(eventTypeReusePayload(kind, contentType, recent));
-    if (['raid', 'world'].includes(kind)) return interaction.update(specialWeaponModePayload(kind, contentType));
-    return showEventTemplateModal(interaction, kind, null, contentType);
+    const quick = quickEvent.startPayload(interaction, contentType, saved);
+    return quick ? interaction.update(quick) : openAdvancedEventType(interaction, contentType, saved);
   }
 
   if (scope === 'event_special_mode' && action === 'select') {
@@ -567,7 +575,8 @@ async function handleSelect(interaction) {
 }
 
 module.exports = {
-  handleSelect
+  handleSelect,
+  openAdvancedEventType
 };
 
 function pausedFeatureReply(interaction) {

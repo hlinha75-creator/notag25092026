@@ -100,5 +100,18 @@ module.exports = [
           BEGIN SELECT RAISE(ABORT, 'Lancamento financeiro sem chave de idempotencia'); END;
       `);
     }
+  },
+  {
+    version: 94,
+    name: 'quick_event_publication',
+    up(db) {
+      db.exec(`
+        CREATE TABLE event_creation_requests (
+          request_id TEXT PRIMARY KEY NOT NULL,
+          event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) ON DELETE CASCADE,
+          guild_id TEXT NOT NULL
+        );
+      `);
+    }
   }
 ];

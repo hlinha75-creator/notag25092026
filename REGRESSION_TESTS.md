@@ -39,3 +39,10 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - `test/albionApi.test.js` simula HTTP 429 com e sem `Retry-After`, concorrência entre os clientes reais de PvE e killfeed e recuperação após desaceleração compartilhada. A fila continua protegida quando um chamador esgota suas tentativas.
 - `test/notag.local.test.js` comprova reutilização temporária do ID, consulta de fama fresca a cada rodada e nova pesquisa se o personagem mudou de nome.
 - A auditoria do CI reproduziu o aviso GHSA-37g9-w4hg-h9qr com ws 8.21.0. Para verificar a correção, use npm ci --engine-strict, npm ls ws --all e npm audit --omit=dev --audit-level=high. O lockfile resolve ws 8.23.1 tanto para o Gateway quanto para a voz do Discord.
+
+## Eventos V2 · Incremento 1
+
+- `node --test test/quickEvent.test.js` usa o roteador de interações, builders do Discord, relógio simulado e SQLite temporário. Cobre último evento compatível por autor e tipo, modelos salvos, fluxo avançado e tipos especiais, permissão e servidor, prévia, virada de ano em UTC, horários inválidos e prévias substituídas.
+- O transporte simulado perde a resposta e volta a exibir a mensagem após descartar a memória do assistente. O teste comprova um único envio, registro e log de criação, com retomada pelo SQLite. Outro cenário força duas confirmações concorrentes antes que o Discord responda.
+- No fluxo anterior, o assistente impedia repetição apenas no armazenamento em memória. O serviço de publicação inseria a linha antes do envio e uma nova chamada com os mesmos dados podia inserir outra linha. A migração 94 grava o vínculo do rascunho com o evento na mesma transação da composição. O fluxo mantém essa chave em caso de falha e usa o nonce do Discord para as retentativas do transporte.
+- Uma confirmação sem resposta pode permanecer em verificação quando a mensagem está ausente ou fora das 100 mais recentes do canal. Confirme seu estado no canal antes de começar outro rascunho para a mesma ocorrência.

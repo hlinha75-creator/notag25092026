@@ -1,5 +1,10 @@
 # Changelog
 
+## Eventos V2 · Incremento 1
+
+- Eventos com composição visual compatível podem repetir a última configuração ou usar uma configuração salva. O fluxo rápido abre a data em UTC, sugere a hora e apresenta uma prévia privada com horário local do Discord antes da confirmação.
+- A migração aditiva 94 associa cada confirmação rápida a um único evento. Em caso de resposta incerta, o bot procura a publicação existente e informa o mesmo código.
+
 ## Correções pós-publicação
 
 - O lockfile registra ws 8.23.1 para o Gateway e a voz do Discord. A versão corrige o aviso GHSA-37g9-w4hg-h9qr.

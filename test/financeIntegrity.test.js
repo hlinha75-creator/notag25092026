@@ -238,7 +238,7 @@ test('cópia de reversão posterior à migração preserva saldo, ledger, status
   assert.equal(obsolete.prepare('SELECT COUNT(*) FROM balance_transactions WHERE user_id = ?').pluck().get(userId), 0);
   assert.equal(recovery.pragma('integrity_check', { simple: true }), 'ok');
   assert.deepEqual(recovery.pragma('foreign_key_check'), []);
-  assert.equal(recovery.prepare('SELECT MAX(version) FROM schema_migrations').pluck().get(), 93);
+  assert.equal(recovery.prepare('SELECT name FROM schema_migrations WHERE version = 93').pluck().get(), 'finance_ledger_idempotency');
   assert.equal(recovery.prepare('SELECT balance FROM balances WHERE discord_id = ?').pluck().get(userId), 50);
   assert.equal(recovery.prepare('SELECT status FROM withdraw_requests WHERE id = ?').pluck().get(requestId), 'paid');
   const postings = recovery.prepare('SELECT amount, idempotency_key FROM balance_transactions WHERE user_id = ? ORDER BY id').all(userId);

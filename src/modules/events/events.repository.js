@@ -24,6 +24,17 @@ function getEvent(id) {
   return getDatabase().prepare('SELECT * FROM events WHERE id = ?').get(id);
 }
 
+function getEventCreationRequest(requestId, creatorId, guildId) {
+  return getDatabase().prepare(`
+    SELECT e.* FROM event_creation_requests r JOIN events e ON e.id = r.event_id
+    WHERE r.request_id = ? AND e.creator_id = ? AND r.guild_id = ?
+  `).get(requestId, creatorId, guildId);
+}
+
+function recordEventCreationRequest(requestId, eventId, guildId) {
+  getDatabase().prepare('INSERT INTO event_creation_requests VALUES (?, ?, ?)').run(requestId, eventId, guildId);
+}
+
 function getEventByCode(eventCode) {
   return getDatabase().prepare('SELECT * FROM events WHERE event_code = ?').get(eventCode);
 }
@@ -107,6 +118,15 @@ function listRecentEventConfigurations(creatorId, kind, limit = 5, contentType =
   return events
     .filter((event) => !contentType || event.content_type === contentType)
     .slice(0, safeLimit);
+}
+
+function* recentVisualConfigurations(creatorId, contentType) {
+  const rows = getDatabase().prepare(`
+    SELECT e.id FROM events e JOIN visual_event_builds v ON v.event_id = e.id
+    WHERE e.creator_id = ? AND e.content_type = ? AND e.message_id IS NOT NULL
+    ORDER BY e.id DESC
+  `).iterate(creatorId, contentType);
+  for (const { id } of rows) yield getEventConfiguration(creatorId, 'common', id);
 }
 
 function getEventConfiguration(creatorId, kind, eventId) {
@@ -1036,6 +1056,9 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  recentVisualConfigurations,
+  getEventCreationRequest,
+  recordEventCreationRequest,
   transitionEventStatus,
   assignCustomDpsWeapon,
   assignVisualCompositionWeapon,

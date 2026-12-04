@@ -1,7 +1,8 @@
 const { handleCommand } = require('../commands/handlers');
 const { handleButton } = require('./buttons');
 const { handleModal } = require('./modals');
-const { handleSelect } = require('./selects');
+const { handleSelect, openAdvancedEventType } = require('./selects');
+const quickEvent = require('./quickEvent');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const missions = require('../modules/missions/missions.service');
@@ -14,6 +15,9 @@ const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interacti
 async function handleInteraction(interaction) {
   try {
     if (interaction.isChatInputCommand()) return await handleCommand(interaction);
+    if (interaction.customId?.startsWith('event_fast:')) {
+      return await quickEvent.handle(interaction, openAdvancedEventType);
+    }
     if (interaction.isButton()) {
       if (interaction.customId.startsWith('temp_voice:')) return await temporaryVoice.handleButton(interaction);
       if (interaction.customId.startsWith('caller_schedule:')) return await callerSchedule.handleButton(interaction);
