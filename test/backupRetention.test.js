@@ -103,3 +103,87 @@ test('backup em produção inclui o WAL confirmado, é recuperável e respeita o
     writer.close();
   }
 });
+
+test('retenção em operação financeira bloqueia com segurança em falhas e retoma sem duplicar', () => {
+  const directory = fs.mkdtempSync(path.join(tempRoot, 'finance-'));
+  const projectRoot = path.resolve(__dirname, '..');
+  const probe = String.raw`
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const cp = require('node:child_process');
+    const originalSpawn = cp.spawnSync;
+    let compressorUnavailable = false;
+    cp.spawnSync = (command, args, options) => {
+      if (compressorUnavailable && args[1] === 'pack') return { status: 1, stderr: 'fixture de compactação' };
+      return originalSpawn(command, args, options);
+    };
+
+    const { getDatabase } = require('./src/database/connection');
+    const { migrate } = require('./src/database/migrate');
+    const { applyManyTransactions } = require('./src/modules/finance/finance.service');
+    const { getBalance } = require('./src/modules/finance/finance.repository');
+    const { planBackupRetention } = require('./src/database/backupRetention');
+    const db = getDatabase();
+    const backupDir = path.join(path.dirname(process.env.DATABASE_PATH), 'backups');
+    migrate();
+
+    const item = operation => ({
+      type: 'quick_deposit', userId: 'retention-user', amount: 20, reason: 'Fixture',
+      referenceType: 'quick_deposit', referenceId: operation, createdBy: 'staff'
+    });
+    const counts = () => ({
+      balance: getBalance('retention-user'),
+      ledger: db.prepare('SELECT COUNT(*) FROM balance_transactions WHERE user_id = ?').pluck().get('retention-user'),
+      audit: db.prepare("SELECT COUNT(*) FROM audit_logs WHERE target_id = ? AND type = 'balance_quick_deposit'").pluck().get('retention-user')
+    });
+    const ids = () => fs.readdirSync(backupDir);
+    const content = () => ids().map(name => [name, fs.readFileSync(path.join(backupDir, name)).toString('base64')]);
+
+    try {
+      applyManyTransactions([item('first')]);
+      const first = counts();
+      assert.deepEqual(first, { balance: 20, ledger: 1, audit: 1 });
+      const before = content();
+
+      process.env.BACKUP_MAX_BYTES = String(planBackupRetention(backupDir).bytes);
+      assert.throws(() => applyManyTransactions([item('second')]), { code: 'BACKUP_BUDGET_EXCEEDED' });
+      delete process.env.BACKUP_MAX_BYTES;
+      assert.deepEqual(counts(), first);
+      assert.deepEqual(content(), before);
+
+      compressorUnavailable = true;
+      assert.throws(() => applyManyTransactions([item('second')]), /fixture de compactação/);
+      compressorUnavailable = false;
+      assert.deepEqual(counts(), first);
+      assert.deepEqual(content(), before);
+
+      const originalLink = fs.linkSync;
+      fs.linkSync = () => { throw Object.assign(new Error('fixture de disco sem espaço'), { code: 'ENOSPC' }); };
+      try {
+        assert.throws(() => applyManyTransactions([item('second')]), { code: 'ENOSPC' });
+        assert.deepEqual(counts(), first);
+        assert.deepEqual(content(), before);
+      } finally {
+        fs.linkSync = originalLink;
+      }
+
+      const pending = 'notag-2025-01-01T00-00-00-000Z-before_event_payment.sqlite';
+      fs.writeFileSync(path.join(backupDir, pending), 'sem cópia externa');
+      for (const operation of ['second', 'third', 'fourth', 'fifth']) applyManyTransactions([item(operation)]);
+      assert.deepEqual(counts(), { balance: 100, ledger: 5, audit: 5 });
+      assert.throws(() => applyManyTransactions([item('second')]), { code: 'FINANCE_ALREADY_APPLIED' });
+      assert.deepEqual(counts(), { balance: 100, ledger: 5, audit: 5 });
+      assert.ok(planBackupRetention(backupDir).archivePending.some(entry => entry.name === pending));
+      assert.equal(fs.readFileSync(path.join(backupDir, pending), 'utf8'), 'sem cópia externa');
+    } finally {
+      db.close();
+    }
+  `;
+  const result = spawnSync(process.execPath, ['-e', probe], {
+    cwd: projectRoot,
+    env: { ...process.env, DATABASE_PATH: path.join(directory, 'finance.sqlite') },
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
