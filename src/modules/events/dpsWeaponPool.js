@@ -43,6 +43,10 @@ function normalizeDpsWeaponPolicy(value) {
   return key;
 }
 
+function requiresDpsPoolInput(dpsSlots, policy) {
+  return dpsSlots > 0 && !['free', 'role_free', 'weapon_declared'].includes(policy);
+}
+
 function normalizeDpsWeaponPool(input, dpsSlots, options = {}) {
   const slots = Number(dpsSlots || 0);
   if (!Number.isInteger(slots) || slots < 0) throw new Error('A quantidade de DPS é inválida.');
@@ -141,5 +145,6 @@ module.exports = {
   normalizeDpsWeaponPolicy,
   parseDpsPoolText,
   parseDpsPoolTextForPolicy,
-  policyOptions
+  policyOptions,
+  requiresDpsPoolInput
 };
