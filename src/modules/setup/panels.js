@@ -37,7 +37,7 @@ const panels = [
     embed: new EmbedBuilder()
       .setTitle('Criar evento')
       .setDescription([
-        'Um único fluxo para todos os conteúdos. Clique abaixo, escolha o tipo e siga as etapas.',
+        'Abra o painel para ver seus modelos favoritos ou escolher outro tipo de evento.',
         '',
         'Prefere preencher data, hora e composição visualmente? Use também o **Criador de eventos no site**.'
       ].join('\n'))

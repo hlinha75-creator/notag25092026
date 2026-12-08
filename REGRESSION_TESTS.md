@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Eventos V2 · Incremento 4
+
+- `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
+- Dois trabalhadores disputam a mesma reserva. O teste simula falha antes do envio, perda da resposta após envio, recuperação sem reenviar e suspensão enquanto uma publicação ainda está sendo preparada.
+- A edição individual aguarda nova confirmação sem pausar as outras datas. Revisar ou suspender uma série preserva o evento concluído e o ledger financeiro do cenário.
+
 | Comportamento | Evidência automatizada |
 |---|---|
 | Saque duplicado e saldo insuficiente | `test/notag.local.test.js` e `test/webDashboard.test.js` |
@@ -8,7 +14,8 @@
 | Cache e descritores do processo | `test/discordClientOptions.test.js` e `test/resourceMonitor.test.js` |
 | HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
-| Identidade de proprietário, retenção de produção, rollback e rotinas de startup | `test/reconciliation.test.js` |
+| Identidade de proprietário, rollback e rotinas de startup | `test/reconciliation.test.js` |
+| Retenção sem remoção, três recentes e marcos protegidos, WAL confirmado, recuperação gzip, corrupção, concorrência, limite em bytes, ENOSPC, falha do compressor e ausência de cópias externas sem perda do arquivo nem escrita financeira parcial | `test/backupRetention.test.js` |
 | Voz de convidado, horário com segundos e Looter na composição CTA | `test/reconciliation.test.js` |
 | OAuth da tesouraria, salvamento de configurações e migração de regras | `test/webDashboard.test.js`, `test/eventSavedConfigurations.test.js` e `test/mandatoryRulesMigration.test.js` |
 | Startup, SIGTERM real no Linux e chamada do handler por IPC no Windows, com Discord simulado | `test/linuxLifecycle.test.js` |
@@ -39,3 +46,24 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - `test/albionApi.test.js` simula HTTP 429 com e sem `Retry-After`, concorrência entre os clientes reais de PvE e killfeed e recuperação após desaceleração compartilhada. A fila continua protegida quando um chamador esgota suas tentativas.
 - `test/notag.local.test.js` comprova reutilização temporária do ID, consulta de fama fresca a cada rodada e nova pesquisa se o personagem mudou de nome.
 - A auditoria do CI reproduziu o aviso GHSA-37g9-w4hg-h9qr com ws 8.21.0. Para verificar a correção, use npm ci --engine-strict, npm ls ws --all e npm audit --omit=dev --audit-level=high. O lockfile resolve ws 8.23.1 tanto para o Gateway quanto para a voz do Discord.
+
+## Eventos V2 · Incremento 1
+
+- `node --test test/quickEvent.test.js` usa o roteador de interações, builders do Discord, relógio simulado e SQLite temporário. Cobre último evento compatível por autor e tipo, modelos salvos, fluxo avançado e tipos especiais, permissão e servidor, prévia, virada de ano em UTC, horários inválidos e prévias substituídas.
+- O transporte simulado perde a resposta e volta a exibir a mensagem após descartar a memória do assistente. O teste comprova um único envio, registro e log de criação, com retomada pelo SQLite. Outro cenário força duas confirmações concorrentes antes que o Discord responda.
+- No fluxo anterior, o assistente impedia repetição apenas no armazenamento em memória. O serviço de publicação inseria a linha antes do envio e uma nova chamada com os mesmos dados podia inserir outra linha. A migração 94 grava o vínculo do rascunho com o evento na mesma transação da composição. O fluxo mantém essa chave em caso de falha e usa o nonce do Discord para as retentativas do transporte.
+- Uma confirmação sem resposta pode permanecer em verificação quando a mensagem está ausente ou fora das 100 mais recentes do canal. Confirme seu estado no canal antes de começar outro rascunho para a mesma ocorrência.
+
+## Eventos V2 · Incremento 2
+
+- O roteiro em `test/quickEvent.test.js` abre o painel pelo roteador real com relógio simulado. Confere a prévia no primeiro clique, os atalhos de hoje e amanhã, a troca de favorito, a confirmação antiga e o acesso ao fluxo completo.
+- Duas aberturas do painel e a seleção do mesmo favorito pelo fluxo manual emitem a mesma chave de ocorrência para o mesmo usuário, servidor, modelo e horário UTC. O teste verifica um envio, um cargo, um evento e um log de auditoria.
+- O modelo é salvo, editado e duplicado usando a mesma tabela no Discord e no site. Um teste HTTP verifica propriedade, CSRF, rejeição de hora inválida, colisão de nome e retirada do favorito sem publicar a prévia aberta anteriormente.
+- A migração 95 acrescenta uma coluna opcional. A migração 94 permanece intacta. O painel usa até três favoritos compatíveis. A seleção automática prefere o mais recentemente atualizado e usa amanhã se o horário de hoje já passou.
+
+## Eventos V2 · Incremento 3
+
+- `test/quickEvent.test.js` cruza o servidor HTTP local com o roteador Discord simulado. Cobre edição com conflito nos dois sentidos, permissões revogadas, campos fora dos limites, revisão expirada e a mesma ocorrência confirmada pelos dois canais.
+- Publicar pelo site atualiza o mesmo evento no Discord. A edição de informações pelo Discord atualiza o registro lido pelo site. As vagas do rascunho podem ser ajustadas no site. A composição visual publicada continua fixa para preservar inscrições e armas.
+- A proteção de edição usa revisões no SQLite, com checagem antes da escrita. Salvar um novo modelo com nome já existente abre a opção de mudar o nome no Discord e retorna conflito no site. A reserva e a recuperação da publicação continuam na migração 94.
+- Playwright em Edge, com demonstração sintética, verifica prévia automática, fuso, atalhos e larguras de 320, 390, 768 e 1440 px. Em celular, a prévia vem antes dos campos e o botão principal tem 44 px de altura.

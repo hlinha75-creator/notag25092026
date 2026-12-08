@@ -133,6 +133,7 @@ async function editStaffEvent(client, input) {
     guild: context.guild,
     eventId: event.id,
     actorId: input.actorId,
+    expectedRevision: input.revision ?? null,
     patch: {
       title: fields.title,
       description: fields.description,
@@ -145,7 +146,7 @@ async function editStaffEvent(client, input) {
       content_type: fields.contentType,
       audience: fields.audience
     },
-    publication: publicationForAudience(fields.audience)
+    publication: fields.audience === event.audience ? undefined : publicationForAudience(fields.audience)
   });
   return { event: updated, message: `${updated.event_code} atualizado no site e no Discord.` };
 }

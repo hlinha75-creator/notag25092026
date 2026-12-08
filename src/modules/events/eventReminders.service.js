@@ -303,7 +303,7 @@ async function subscriberCanAccessEvent(client, event, discordId) {
   return [ids.roles.adm, ids.roles.staff, ids.roles.core, ids.roles.member].some(has);
 }
 
-async function deleteWarningMessage(client, event) {
+async function deleteWarningMessage(client, event, { clearStorage = true } = {}) {
   if (!event?.warning_message_id) return;
   for (const channelId of [ids.channels.notagChat, ids.channels.participate].filter(Boolean)) {
     const channel = await client.channels.fetch(channelId).catch(() => null);
@@ -313,7 +313,7 @@ async function deleteWarningMessage(client, event) {
       break;
     }
   }
-  repo.updateEvent(event.id, { warning_message_id: null });
+  if (clearStorage) repo.updateEvent(event.id, { warning_message_id: null });
 }
 
 function scheduleReminderDeletion(client, eventId, channelId, messageId) {
@@ -329,11 +329,11 @@ function scheduleReminderDeletion(client, eventId, channelId, messageId) {
   timer.unref?.();
 }
 
-async function removeWarningRole(guild, event) {
+async function removeWarningRole(guild, event, { clearStorage = true } = {}) {
   if (!event?.warning_role_id) return;
   const role = await guild.roles.fetch(event.warning_role_id).catch(() => null);
   if (role) await role.delete(`Removendo cargo temporario do evento ${event.event_code}`);
-  repo.updateEvent(event.id, { warning_role_id: null, temp_role_delete_after: null });
+  if (clearStorage) repo.updateEvent(event.id, { warning_role_id: null, temp_role_delete_after: null });
 }
 
 function parseAlbionEventTime(value, now = new Date()) {

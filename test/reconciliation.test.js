@@ -10,7 +10,6 @@ const { runInNewContext } = require('node:vm');
 const Database = require('better-sqlite3');
 const ids = require('../src/config/ids');
 const { can } = require('../src/config/permissions');
-const { pruneBackups } = require('../src/database/backup');
 const { parseAlbionEventTime } = require('../src/modules/events/eventReminders.service');
 const wizard = require('../src/modules/events/customEventWizard.service');
 
@@ -57,21 +56,6 @@ test('somente identidades válidas recebem permissões do proprietário', () => 
   assert.equal(can(member('recruiter'), 'approvePayment'), false);
   assert.equal(can(member('treasurer'), 'approvePayment'), true);
   assert.equal(can({ id: 'owner', guild: { ownerId: 'owner' } }, 'approvePayment'), true);
-});
-
-test('retenção de produção preserva pontos diários além das cópias mais recentes', t => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-retention-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const now = Date.UTC(2026, 10, 26, 12);
-  for (let days = 0; days < 32; days++) {
-    for (let hours = 0; hours < 2; hours++) {
-      const name = new Date(now - days * 86400000 - hours * 3600000).toISOString().replace(/[:.]/g, '-');
-      fs.writeFileSync(path.join(folder, 'notag-' + name + '-fixture.sqlite'), '');
-    }
-  }
-  const result = pruneBackups(folder, { keepDailyDays: 30, now: new Date(now) });
-  assert.equal(result.kept, 45);
-  assert.equal(result.removed.length, 19);
 });
 
 test('ensaio de rollback restaura em cópia, guarda o estado anterior e recusa checksum divergente', t => {

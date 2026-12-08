@@ -100,5 +100,81 @@ module.exports = [
           BEGIN SELECT RAISE(ABORT, 'Lancamento financeiro sem chave de idempotencia'); END;
       `);
     }
+  },
+  {
+    version: 94,
+    name: 'quick_event_publication',
+    up(db) {
+      db.exec(`
+        CREATE TABLE event_creation_requests (
+          request_id TEXT PRIMARY KEY NOT NULL,
+          event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) ON DELETE CASCADE,
+          guild_id TEXT NOT NULL
+        );
+      `);
+    }
+  },
+  {
+    version: 95,
+    name: 'event_template_favorite_time',
+    up(db) {
+      db.exec('ALTER TABLE event_templates ADD COLUMN favorite_time_utc TEXT');
+    }
+  },
+  {
+    version: 96,
+    name: 'event_and_template_edit_revisions',
+    up(db) {
+      db.exec(`
+        ALTER TABLE event_templates ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE events ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 1;
+        CREATE TRIGGER increment_event_edit_revision AFTER UPDATE OF
+          title, description, location, scheduled_time, tank_slots, healer_slots, support_slots, dps_slots, content_type, audience ON events
+        WHEN OLD.title IS NOT NEW.title OR OLD.description IS NOT NEW.description OR OLD.location IS NOT NEW.location
+          OR OLD.scheduled_time IS NOT NEW.scheduled_time OR OLD.tank_slots IS NOT NEW.tank_slots
+          OR OLD.healer_slots IS NOT NEW.healer_slots OR OLD.support_slots IS NOT NEW.support_slots
+          OR OLD.dps_slots IS NOT NEW.dps_slots OR OLD.content_type IS NOT NEW.content_type OR OLD.audience IS NOT NEW.audience
+        BEGIN UPDATE events SET edit_revision = OLD.edit_revision + 1 WHERE id = NEW.id; END;
+      `);
+    }
+  },
+  {
+    version: 97,
+    name: 'recurring_event_series',
+    up(db) {
+      db.exec(`
+        CREATE TABLE event_series (
+          id INTEGER PRIMARY KEY,
+          guild_id TEXT NOT NULL,
+          creator_id TEXT NOT NULL,
+          template_id INTEGER NOT NULL,
+          template_name TEXT NOT NULL,
+          snapshot_json TEXT NOT NULL,
+          rule_json TEXT NOT NULL,
+          request_key TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','suspended')),
+          revision INTEGER NOT NULL DEFAULT 1,
+          UNIQUE (guild_id, creator_id, request_key)
+        );
+        CREATE TABLE event_occurrences (
+          id INTEGER PRIMARY KEY,
+          series_id INTEGER NOT NULL REFERENCES event_series(id),
+          original_at TEXT NOT NULL,
+          scheduled_at TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned','excluded','cancelled')),
+          is_exception INTEGER NOT NULL DEFAULT 0,
+          needs_confirmation INTEGER NOT NULL DEFAULT 0,
+          description TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt_at TEXT,
+          last_failure TEXT,
+          UNIQUE (series_id, original_at)
+        );
+        CREATE UNIQUE INDEX idx_event_occurrences_one_planned
+          ON event_occurrences(request_id) WHERE state = 'planned';
+        CREATE INDEX idx_event_occurrences_due ON event_occurrences(state, scheduled_at);
+      `);
+    }
   }
 ];

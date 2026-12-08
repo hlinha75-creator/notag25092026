@@ -42,7 +42,8 @@ const groupDungeonWizard = require('../modules/events/groupDungeonWizard.service
 const eventTypes = require('../modules/events/eventTypes');
 const eventNotificationPreferences = require('../modules/events/eventNotificationPreferences.service');
 const eventCreationRecovery = require('../modules/events/eventCreationRecovery.service');
-const compositionRules = require('../modules/events/compositionRules');
+const quickEvent = require('./quickEvent');
+const { editSavedComponents } = require('./eventModels');
 const { safeDeferReply, safeEditReply } = require('../utils/interactions');
 
 const pausedButtonScopes = new Set([
@@ -489,11 +490,17 @@ async function handleButton(interaction) {
       return interaction.update({
         content: [
           `✅ Configuração **${saved.name}** salva com sucesso.`,
-          `Ao criar outro evento de **${eventTypes.eventTypeLabel(detail)}**, escolha **Usar configuração salva**.`
+          'Edite o modelo para definir uma hora favorita em UTC.'
         ].join('\n'),
-        components: []
+        components: editSavedComponents(saved.id),
+        allowedMentions: { parse: [] }
       });
     } catch (error) {
+      if (error.statusCode === 409) {
+        return showModal(interaction, `event_config:save:${id}:${extra}:${detail}`, 'Salvar com outro nome', [
+          editTextInput('name', 'Nome do modelo', `${(event.title || event.event_code).slice(0, 72)} cópia`, { maxLength: 80 })
+        ]);
+      }
       audit.createAuditLog({
         type: 'event_template_save_failed',
         actorId: interaction.user.id,
@@ -910,34 +917,7 @@ async function handleButton(interaction) {
   }
 
   if (interaction.customId === 'panel:create_event') {
-    if (!can(interaction.member, 'createEvent')) {
-      return interaction.reply({ content: 'Voce nao tem permissao para criar evento.', flags: MessageFlags.Ephemeral });
-    }
-    return interaction.reply({
-      content: [
-        '**Qual tipo de evento?**',
-        'A escolha abre o formulário e as regras corretas para esse conteúdo.',
-        '',
-        '💡 **Outra opção:** você também pode criar pelo painel visual do site. Ele facilita o preenchimento da data, hora e composição.',
-        `📋 [Abrir planilha de composições](${compositionRules.COMPOSITION_SHEET_URL})`
-      ].join('\n'),
-      components: [
-        new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId('event_create_type:select')
-            .setPlaceholder('Selecione o tipo do evento')
-            .addOptions(eventTypes.discordOptions())
-        ),
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setLabel('Abrir criador visual no site')
-            .setEmoji('🌐')
-            .setURL(`${env.dashboardPublicBaseUrl}/pingcontent`)
-            .setStyle(ButtonStyle.Link)
-        )
-      ],
-      flags: MessageFlags.Ephemeral
-    });
+    return quickEvent.openPanel(interaction);
   }
 
   if (interaction.customId === 'panel:create_custom_event') {
@@ -1117,10 +1097,10 @@ async function handleButton(interaction) {
           )
         ];
         inputs.splice(2, 0, editTextInput('scheduledTime', 'Data e hora (UTC)', event.scheduled_time, { required: Boolean(customMeta), maxLength: 80 }));
-        return showModal(interaction, `event:edit_info_modal:${eventId}`, 'Editar informacoes do evento', inputs);
+        return showModal(interaction, `event:edit_info_modal:${eventId}:${event.edit_revision}`, 'Editar informacoes do evento', inputs);
       }
       if (action === 'edit_slots') {
-        return showModal(interaction, `event:edit_slots_modal:${eventId}`, 'Editar vagas do evento', [
+        return showModal(interaction, `event:edit_slots_modal:${eventId}:${event.edit_revision}`, 'Editar vagas do evento', [
           editTextInput(
             'slots',
             'Tank, Healer, Suporte, DPS',

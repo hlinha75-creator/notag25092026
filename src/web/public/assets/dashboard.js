@@ -418,6 +418,7 @@ function eventManagementMarkup() {
       <div class="panel-head"><div><span>Discord + site</span><h3 id="staff-event-form-title">Criar novo evento</h3></div><a class="button button-primary" href="/pingcontent">Criador visual com armas</a></div>
       <form id="staff-event-form" class="staff-event-form">
         <input type="hidden" name="eventId">
+        <input type="hidden" name="revision">
         <label class="event-field event-title-field"><span>Qual tipo de evento?</span><select name="contentType" required><option value="">Selecione o tipo</option>${eventTypeOptions()}</select></label>
         <label class="event-field event-title-field"><span>Título</span><input name="title" maxlength="80" required placeholder="Ex: Roaming 4.2"></label>
         <label class="event-field"><span>Data e hora (opcional)</span><input name="scheduledTime" maxlength="80" placeholder="Ex: 30/07 20:00 UTC"></label>
@@ -915,6 +916,8 @@ function resetStaffEventForm() {
   const form = document.querySelector('#staff-event-form');
   form.reset();
   form.elements.eventId.value = '';
+  form.elements.revision.value = '';
+  for (const role of ['tankSlots', 'healerSlots', 'supportSlots', 'dpsSlots']) form.elements[role].readOnly = false;
   form.elements.contentType.value = '';
   form.elements.tankSlots.value = '1';
   form.elements.healerSlots.value = '1';
@@ -931,6 +934,8 @@ function editStaffEvent(eventId) {
   if (!row) return showEventFeedback('Evento não encontrado.', true);
   const form = document.querySelector('#staff-event-form');
   form.elements.eventId.value = row.id;
+  form.elements.revision.value = row.edit_revision;
+  for (const role of ['tankSlots', 'healerSlots', 'supportSlots', 'dpsSlots']) form.elements[role].readOnly = Boolean(row.has_visual_composition);
   form.elements.contentType.value = row.content_type === 'other' ? '' : row.content_type;
   form.elements.title.value = row.title || '';
   form.elements.description.value = row.description || '';

@@ -1,15 +1,18 @@
 const ids = require('../../config/ids');
 
-async function findEventPublication(channel, eventId) {
+async function findEventPublication(channel, eventId, botId = null) {
   if (typeof channel?.messages?.fetch !== 'function') return null;
   const recent = await channel.messages.fetch({ limit: 100 }).catch(() => null);
   if (!recent || typeof recent.values !== 'function') return null;
   const eventIdText = String(eventId);
   for (const message of recent.values()) {
+    if (botId && message.author?.id !== botId) continue;
     const components = message.components || message.payload?.components;
-    const matches = components?.some((row) => (row.components || row.data?.components)?.some((component) => (
-      String(component.customId || component.data?.custom_id || '').split(':').includes(eventIdText)
-    )));
+    const matches = components?.some((row) => (row.components || row.data?.components)?.some((component) => {
+      const parts = String(component.customId || component.custom_id || component.data?.custom_id || '').split(':');
+      return botId ? parts[0] === 'event' && ['edit', 'start'].includes(parts[1]) && parts[2] === eventIdText
+        : parts.includes(eventIdText);
+    }));
     if (matches) return message;
   }
   return null;

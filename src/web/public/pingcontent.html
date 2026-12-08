@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Criar evento visual — Notag</title>
-  <link rel="stylesheet" href="/assets/pingcontent.css?v=20260827-1">
-  <script src="/assets/pingcontent.js?v=20260827-2" defer></script>
+  <link rel="stylesheet" href="/assets/pingcontent.css?v=20261204-3">
+  <script src="/assets/eventExpress.js?v=20261204-2" defer></script>
+  <script src="/assets/eventSeries.js?v=20261204-3" defer></script>
+  <script src="/assets/pingcontent.js?v=20261204-3" defer></script>
 </head>
 <body class="pc-body">
   <header class="pc-header">
@@ -17,8 +19,129 @@
   <main class="pc-shell">
     <section class="pc-hero">
       <div><span class="pc-eyebrow">PING CONTENT</span><h1>Monte a composição vendo cada arma</h1><p>Defina o evento, escolha as armas por vaga e confira a publicação antes de enviar ao Discord.</p></div>
-      <div class="pc-header-actions"><button class="pc-button pc-button-soft" id="load-last" type="button" hidden>Usar último evento</button><select id="saved-configurations" aria-label="Configurações salvas"><option value="">Configurações salvas</option></select><button class="pc-button pc-button-soft" id="save-configuration" type="button" hidden>Salvar configuração</button><button class="pc-button pc-button-soft" id="delete-configuration" type="button">Excluir configuração</button></div>
+      <div class="pc-header-actions pc-model-actions">
+        <button class="pc-button pc-button-soft" id="load-last" type="button" hidden>Usar último evento</button>
+        <select id="saved-configurations" aria-label="Modelos salvos"><option value="">Modelos salvos</option></select>
+        <button class="pc-button pc-button-soft" id="save-configuration" type="button" hidden>Salvar modelo</button>
+        <button class="pc-button pc-button-soft" id="edit-configuration" type="button" disabled>Editar</button>
+        <button class="pc-button pc-button-soft" id="duplicate-configuration" type="button" disabled>Duplicar</button>
+        <button class="pc-button pc-button-soft" id="delete-configuration" type="button" disabled>Excluir</button>
+      </div>
     </section>
+    <section class="pc-panel pc-express" id="event-express" aria-labelledby="express-title" hidden>
+      <header class="pc-express-heading">
+        <div><h2 id="express-title">Criar com um favorito</h2><p>Revise a prévia e publique no Discord.</p></div>
+        <button type="button" class="pc-button pc-button-soft" id="express-reload">Atualizar favoritos</button>
+      </header>
+      <div class="pc-express-models" id="express-models" aria-label="Favoritos do Discord"></div>
+      <p id="express-status" class="pc-express-status" role="status"></p>
+      <form id="express-form" class="pc-express-grid" hidden>
+        <fieldset id="express-fields">
+          <legend>Ajustar este evento</legend>
+          <div class="pc-express-actions">
+            <button class="pc-button pc-button-soft" id="express-today" type="button">Hoje (UTC)</button>
+            <button class="pc-button pc-button-soft" id="express-tomorrow" type="button">Amanhã (UTC)</button>
+          </div>
+          <div class="pc-express-pair">
+            <label class="pc-field"><span>Data (UTC)</span><input name="date" type="date" required></label>
+            <label class="pc-field"><span>Hora (UTC)</span><input name="time" type="time" required></label>
+          </div>
+          <label class="pc-field"><span>Requisitos</span><textarea name="description" maxlength="1000" rows="3"></textarea></label>
+          <div class="pc-express-counts">
+            <label class="pc-field"><span>Tank</span><input name="tank" type="number" inputmode="numeric" min="0" max="20" required></label>
+            <label class="pc-field"><span>Healer</span><input name="healer" type="number" inputmode="numeric" min="0" max="20" required></label>
+            <label class="pc-field"><span>Suporte</span><input name="support" type="number" inputmode="numeric" min="0" max="20" required></label>
+            <label class="pc-field"><span>DPS</span><input name="dps" type="number" inputmode="numeric" min="0" max="20" required></label>
+          </div>
+          <p class="pc-express-note" id="express-slot-hint"></p>
+        </fieldset>
+        <aside class="pc-express-preview" aria-labelledby="express-preview-title">
+          <span class="pc-eyebrow">PRÉVIA DO DISCORD</span>
+          <h3 id="express-preview-title"></h3>
+          <p id="express-preview-utc"></p>
+          <p id="express-preview-local"></p>
+          <p id="express-preview-location"></p>
+          <p id="express-preview-counts"></p>
+          <p id="express-preview-requirements"></p>
+          <p id="express-preview-builds"></p>
+        </aside>
+        <div class="pc-express-actions pc-express-submit">
+          <button type="submit" class="pc-button pc-button-primary" id="express-publish" disabled>Publicar no Discord</button>
+          <a class="pc-button pc-button-soft" id="express-link" hidden target="_blank" rel="noopener">Abrir no Discord</a>
+          <a class="pc-link" href="#pingcontent-form">Fluxo completo</a>
+        </div>
+      </form>
+    </section>
+    <section id="event-series" class="pc-panel pc-express pc-series" aria-labelledby="series-title" hidden>
+      <header class="pc-express-heading">
+        <div><h2 id="series-title">Séries de eventos</h2><p>Programe várias datas. Após confirmar, os anúncios saem nas 24 horas anteriores ao evento.</p></div>
+        <button id="series-load" type="button" class="pc-button pc-button-soft">Abrir programação</button>
+      </header>
+      <p id="series-feedback" class="pc-express-status" role="status"></p>
+      <div id="series-controls" hidden>
+        <div class="pc-express-actions">
+          <label class="pc-field"><span>Minhas séries</span><select id="series-saved"><option value="">Escolha uma série</option></select></label>
+          <button id="series-new" type="button" class="pc-button pc-button-soft">Nova série</button>
+        </div>
+        <form id="series-rule" hidden>
+          <label class="pc-field"><span>Modelo existente</span><select name="template" required></select></label>
+          <div class="pc-express-pair">
+            <label class="pc-field"><span>Início (UTC)</span><input name="start" type="date" required></label>
+            <label class="pc-field"><span>Fim (UTC)</span><input name="end" type="date" required></label>
+          </div>
+          <fieldset class="pc-series-days">
+            <legend>Dias da semana (UTC)</legend>
+            <label><input name="days" type="checkbox" value="1"> Seg</label><label><input name="days" type="checkbox" value="2"> Ter</label>
+            <label><input name="days" type="checkbox" value="3"> Qua</label><label><input name="days" type="checkbox" value="4"> Qui</label>
+            <label><input name="days" type="checkbox" value="5"> Sex</label><label><input name="days" type="checkbox" value="6"> Sáb</label>
+            <label><input name="days" type="checkbox" value="0"> Dom</label>
+          </fieldset>
+          <label class="pc-field"><span>Horários (UTC, separados por vírgula)</span><input name="times" placeholder="20:00, 22:00" maxlength="35" required></label>
+          <div class="pc-express-actions"><button type="submit" class="pc-button pc-button-primary">Gerar prévia e rascunhos</button></div>
+        </form>
+        <div id="series-preview" hidden>
+          <h3 id="series-name"></h3>
+          <p id="series-summary"></p>
+          <div class="pc-express-actions">
+            <button id="series-confirm" type="button" class="pc-button pc-button-primary">Confirmar programação</button>
+            <button id="series-edit" type="button" class="pc-button pc-button-soft">Editar futuras</button>
+            <button id="series-suspend" type="button" class="pc-button pc-button-soft">Suspender futuras</button>
+            <button id="series-refresh" type="button" class="pc-button pc-button-soft">Atualizar status</button>
+          </div>
+          <ol id="series-occurrences"></ol>
+        </div>
+      </div>
+      <dialog class="pc-model-dialog" id="series-occurrence-dialog" aria-labelledby="series-occurrence-title">
+        <form id="series-occurrence">
+          <h3 id="series-occurrence-title">Editar ocorrência</h3>
+          <div class="pc-express-pair">
+            <label class="pc-field"><span>Data (UTC)</span><input name="date" type="date" required></label>
+            <label class="pc-field"><span>Hora (UTC)</span><input name="time" type="time" required></label>
+          </div>
+          <label class="pc-field"><span>Requisitos</span><textarea name="description" rows="3" maxlength="1000"></textarea></label>
+          <p id="series-occurrence-feedback" role="alert"></p>
+          <div class="pc-express-actions"><button type="submit" class="pc-button pc-button-primary">Salvar ocorrência</button>
+            <button id="series-occurrence-close" type="button" class="pc-button pc-button-soft">Voltar</button></div>
+        </form>
+      </dialog>
+    </section>
+    <dialog class="pc-model-dialog" id="model-dialog" aria-labelledby="model-dialog-title">
+      <form id="model-editor">
+        <h2 id="model-dialog-title">Editar modelo</h2>
+        <label class="pc-field"><span>Nome do modelo</span><input name="name" maxlength="80" required></label>
+        <label class="pc-field"><span>Título do evento</span><input name="title" maxlength="100" required></label>
+        <label class="pc-field"><span>Local</span><input name="location" maxlength="100"></label>
+        <label class="pc-field"><span>Descrição e requisitos</span><textarea name="description" maxlength="1000" rows="3"></textarea></label>
+        <label class="pc-field" id="model-favorite-field"><span>Hora favorita (UTC)</span><input name="favoriteTime" type="time">
+          <small>Preencha para mostrar no painel do Discord. Deixe vazio para retirar dos favoritos.</small>
+        </label>
+        <p id="model-edit-error" role="alert" hidden></p>
+        <div class="pc-model-actions">
+          <button class="pc-button pc-button-soft" type="button" id="model-cancel">Cancelar</button>
+          <button class="pc-button pc-button-primary" type="submit" id="model-submit">Salvar alterações</button>
+        </div>
+      </form>
+    </dialog>
 
     <nav class="pc-stepper" aria-label="Etapas do criador">
       <button class="pc-step active" type="button" data-go-step="1"><b>1</b><span>Informações<small>Quando e onde</small></span></button>

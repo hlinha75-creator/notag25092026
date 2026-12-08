@@ -40,6 +40,7 @@ const { registerDiscordListeners } = require('./interactions/discordListeners');
 const { startWebServer } = require('./web/server');
 const { isExpiredOrDuplicateInteraction } = require('./utils/interactions');
 const { getTaskMetrics, runTasks, scheduleTaskGroups } = require('./runtime/taskScheduler');
+const { processDue: processRecurringEvents } = require('./modules/events/eventSeries.service');
 const { getExpiringStoreMetrics } = require('./runtime/expiringStore');
 
 function backgroundTask(run, errorMessage) {
@@ -162,7 +163,9 @@ client.once('clientReady', () => {
       }
     })
     .catch((error) => console.error('Falha ao reconciliar mensagens de eventos:', error));
+  const recurringEventsTask = backgroundTask(() => processRecurringEvents(client), 'Falha ao processar séries de eventos:');
   void runTasks([
+    recurringEventsTask,
     recurring.expiredReviews,
     recurring.inactiveEventVoice,
     backgroundTask(() => retiredContent.removeRetiredOneTimeContent(client), 'Falha ao remover campanha e anúncio de temporada antigos:'),
@@ -188,6 +191,7 @@ client.once('clientReady', () => {
   ]);
 
   scheduleTaskGroups([
+    { intervalMs: 60_000, tasks: [recurringEventsTask] },
     {
       intervalMs: 60000,
       tasks: [

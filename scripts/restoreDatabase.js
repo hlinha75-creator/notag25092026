@@ -1,65 +1,56 @@
-require('dotenv').config();
-const fs = require('fs');
-const path = require('path');
-const crypto = require('node:crypto');
-const Database = require('better-sqlite3');
-const { backupDatabase } = require('../src/database/backup');
+const fs = require('node:fs');
+const path = require('node:path');
+const { backupDatabase, hashBackup, materializeBackup, verifySnapshot } = require('../src/database/backup');
+const env = require('../src/config/env');
 
-const target = process.argv[2];
-const confirmation = process.argv[3];
-const stoppedConfirmation = process.argv[4];
-
+const [target, confirmation, stoppedConfirmation] = process.argv.slice(2);
 if (!target || confirmation !== 'CONFIRMAR' || stoppedConfirmation !== 'BOT_PARADO') {
-  console.log('Uso: node scripts/restoreDatabase.js <backup.sqlite> CONFIRMAR BOT_PARADO');
-  console.log('Este script e manual e sobrescreve o banco atual.');
-  console.log('Pare o bot antes e confirme que não existem arquivos -wal/-shm ativos.');
+  console.log('Uso: node scripts/restoreDatabase.js <backup.sqlite[.gz]> CONFIRMAR BOT_PARADO');
+  console.log('Este script sobrescreve o banco atual. Pare todos os escritores antes de usar.');
   process.exit(1);
 }
 
-const databasePath = path.resolve(process.env.DATABASE_PATH || './data/notag.sqlite');
+const databasePath = path.resolve(env.databasePath);
 const backupPath = path.resolve(target);
-
-if (!fs.existsSync(backupPath)) {
-  throw new Error(`Backup nao encontrado: ${backupPath}`);
-}
-if (backupPath === databasePath) throw new Error('O backup e o banco de destino nao podem ser o mesmo arquivo.');
-
-for (const sidecar of [`${databasePath}-wal`, `${databasePath}-shm`]) {
-  if (fs.existsSync(sidecar)) throw new Error(`Arquivo ativo encontrado: ${sidecar}. Pare o bot e feche conexoes antes do restore.`);
+const databasePresent = fs.existsSync(databasePath);
+if (!fs.existsSync(backupPath)) throw new Error(`Backup nao encontrado: ${backupPath}`);
+if (backupPath === databasePath || (databasePresent && fs.realpathSync(backupPath) === fs.realpathSync(databasePath))) {
+  throw new Error('O backup e o banco de destino nao podem ser o mesmo arquivo.');
 }
 
-function verifyDatabase(filePath) {
-  const db = new Database(filePath, { readonly: true, fileMustExist: true });
-  try {
-    const integrity = db.pragma('integrity_check', { simple: true });
-    if (integrity !== 'ok') throw new Error(`integrity_check retornou: ${integrity}`);
-  } finally {
-    db.close();
+function requireClosedFile(filePath) {
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    if (fs.existsSync(filePath + suffix)) throw new Error(`Arquivo auxiliar encontrado: ${filePath + suffix}. Restore cancelado.`);
   }
 }
 
-function verifyChecksum(filePath) {
-  const checksumPath = `${filePath}.sha256`;
-  if (!fs.existsSync(checksumPath)) return false;
-  const expected = fs.readFileSync(checksumPath, 'utf8').trim().split(/\s+/)[0]?.toLowerCase();
-  const actual = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
-  if (!expected || expected !== actual) throw new Error('SHA-256 do backup nao confere. Restore cancelado.');
-  return true;
+requireClosedFile(backupPath);
+requireClosedFile(databasePath);
+const checksumPath = `${backupPath}.sha256`;
+const checksumVerified = fs.existsSync(checksumPath);
+const expected = checksumVerified ? fs.readFileSync(checksumPath, 'utf8').trim().split(/\s+/)[0].toLowerCase() : null;
+if (checksumVerified && expected !== hashBackup(backupPath)) {
+  throw new Error('SHA-256 do backup nao confere. Restore cancelado.');
 }
 
-verifyDatabase(backupPath);
-const checksumVerified = verifyChecksum(backupPath);
-
-fs.mkdirSync(path.dirname(databasePath), { recursive: true });
-const emergency = fs.existsSync(databasePath) ? backupDatabase('before_restore') : null;
-if (emergency) console.log(`Copia de emergencia criada: ${emergency}`);
-
-fs.copyFileSync(backupPath, databasePath);
+const folder = path.dirname(databasePath);
+fs.mkdirSync(folder, { recursive: true });
+const staging = fs.mkdtempSync(path.join(folder, '.notag-restore-'));
+const staged = path.join(staging, 'snapshot.sqlite');
 try {
-  verifyDatabase(databasePath);
-} catch (error) {
-  if (emergency) fs.copyFileSync(emergency, databasePath);
-  throw new Error(`Restore falhou na verificacao final e foi revertido: ${error.message}`);
+  materializeBackup(backupPath, staged);
+  verifySnapshot(staged);
+  if (checksumVerified && expected !== hashBackup(backupPath)) {
+    throw new Error('SHA-256 do backup nao confere. Restore cancelado.');
+  }
+  const emergency = databasePresent ? backupDatabase('before_restore') : null;
+  if (emergency) console.log(`Copia de emergencia criada: ${emergency}`);
+
+  requireClosedFile(databasePath);
+  fs.renameSync(staged, databasePath);
+  console.log(`Banco restaurado de ${backupPath}`);
+  console.log(checksumVerified ? 'SHA-256 verificado.' : 'Backup sem arquivo .sha256; integridade SQLite verificada.');
+} finally {
+  fs.rmSync(staged, { force: true });
+  fs.rmdirSync(staging);
 }
-console.log(`Banco restaurado de ${backupPath}`);
-console.log(checksumVerified ? 'SHA-256 verificado.' : 'Backup sem arquivo .sha256; integridade SQLite verificada.');

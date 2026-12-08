@@ -1,5 +1,32 @@
 # Changelog
 
+## Candidata de retenção SQLite
+
+- Compacta e verifica novos snapshots de produção. A retenção planeja arquivamento sem excluir cópias e alerta por quantidade e orçamento de armazenamento.
+- A recuperação aceita o formato bruto legado e gzip. A política não acrescenta migrações.
+
+## Eventos V2 · Incremento 4
+
+- Discord e site permitem programar séries com modelos compartilhados, múltiplos dias e horários UTC, prévia e confirmação explícita.
+- A série pode ser suspensa. Uma ocorrência futura ainda não publicada pode ser ajustada ou cancelada. A migração 97 persiste as séries e reutiliza a reserva da migração 94.
+
+## Eventos V2 · Incremento 3
+
+- O criador visual do site abre os favoritos do Discord com prévia automática e controles de data, hora, requisitos e vagas. A prévia usa UTC e o fuso do navegador.
+- A publicação pelo site e pelo Discord usa a mesma chave por ocorrência. Formulários de modelo e de edição de eventos rejeitam revisões desatualizadas.
+- A migração 96 acrescenta versões de edição e preserva as migrações 94 e 95.
+
+## Eventos V2 · Incremento 2
+
+- O painel privado abre na prévia do favorito atualizado mais recentemente. Hoje e amanhã usam a hora favorita do modelo, e a publicação exige confirmação explícita.
+- Discord e site usam os mesmos modelos para editar nome, título, local, requisitos e hora favorita, e para duplicar configurações completas. A composição continua no assistente completo.
+- A migração 95 adiciona a hora favorita à tabela de modelos. Cada ocorrência de um favorito usa a chave durável de publicação do incremento 1, mesmo quando o painel é aberto mais de uma vez.
+
+## Eventos V2 · Incremento 1
+
+- Eventos com composição visual compatível podem repetir a última configuração ou usar uma configuração salva. O fluxo rápido abre a data em UTC, sugere a hora e apresenta uma prévia privada com horário local do Discord antes da confirmação.
+- A migração aditiva 94 associa cada confirmação rápida a um único evento. Em caso de resposta incerta, o bot procura a publicação existente e informa o mesmo código.
+
 ## Correções pós-publicação
 
 - O lockfile registra ws 8.23.1 para o Gateway e a voz do Discord. A versão corrige o aviso GHSA-37g9-w4hg-h9qr.
