@@ -16,7 +16,6 @@ const temporaryVoice = require('./modules/voice/temporaryVoice.service');
 const events = require('./modules/events/events.service');
 const { cleanupExpiredEventTempRoles } = require('./modules/events/eventReminders.service');
 const guildVerification = require('./modules/albion/guildVerification.service');
-const dailyPveRanking = require('./modules/albion/dailyPveRanking.service');
 const killFeed = require('./modules/albion/killFeed.service');
 const guildKillboard = require('./modules/albion/guildKillboard.service');
 const balanceBackup = require('./modules/csv/balanceBackup.service');
@@ -29,8 +28,6 @@ const guildReverification = require('./modules/members/guildReverification.servi
 const activityRoles = require('./modules/members/activityRoles.service');
 const guildRemovalCampaign = require('./modules/members/guildRemovalCampaign.service');
 const springHideout = require('./modules/community/springHideout.service');
-const giveaways = require('./modules/giveaways/giveaways.service');
-const constantPlayersRaffle = require('./modules/giveaways/constantPlayersRaffle.service');
 const missions = require('./modules/missions/missions.service');
 const wtb = require('./modules/marketplace/wtb.service');
 const contentPreview = require('./modules/events/contentPreview.service');
@@ -201,8 +198,6 @@ client.once('clientReady', () => {
       ]
     },
     { intervalMs: 30000, tasks: [backgroundTask(() => events.checkEventStartWarnings(client), 'Falha ao verificar avisos de eventos:')] },
-    { intervalMs: 30000, tasks: [backgroundTask(() => giveaways.processDueGiveaways(client), 'Falha ao processar sorteios:')] },
-    { intervalMs: 10000, tasks: [backgroundTask(() => constantPlayersRaffle.process(client), 'Falha ao processar o sorteio de jogadores constantes:')] },
     { intervalMs: 60000, tasks: [recurring.missionReminders] },
     { intervalMs: 30000, tasks: [recurring.killFeed] },
     { intervalMs: 10 * 60 * 1000, tasks: [recurring.campaignPayouts] },
@@ -215,9 +210,7 @@ client.once('clientReady', () => {
       tasks: [
         recurring.eventRoles,
         recurring.balanceBackup,
-        backgroundTask(() => operations.postDailyAdminReportIfNeeded(client), 'Falha ao enviar relatorio diario ADM:'),
-        backgroundTask(() => dailyPveRanking.postDailyPveRankingIfNeeded(client), 'Falha ao publicar Top 5 PvE:'),
-        backgroundTask(() => dailyPveRanking.postWeeklyRankingIfNeeded(client), 'Falha ao publicar ranking semanal de fama:')
+        backgroundTask(() => operations.postDailyAdminReportIfNeeded(client), 'Falha ao enviar relatorio diario ADM:')
       ]
     },
     {

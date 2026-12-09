@@ -21,11 +21,9 @@ const memberList = require('../modules/members/memberList.service');
 const guildRemovalCampaign = require('../modules/members/guildRemovalCampaign.service');
 const inactiveEvents = require('../modules/members/inactiveEvents.service');
 const inactiveGuests = require('../modules/members/inactiveGuests.service');
-const dailyPveRanking = require('../modules/albion/dailyPveRanking.service');
 const accountLinks = require('../modules/accounts/accountLinks.service');
 const guildReverification = require('../modules/members/guildReverification.service');
 const guildReverificationRepo = require('../modules/members/guildReverification.repository');
-const giveaways = require('../modules/giveaways/giveaways.service');
 const seasonPoints = require('../modules/albion/seasonPoints.service');
 const { getDatabase } = require('../database/connection');
 const sponsoredCtaBuilds = require('../modules/events/sponsoredCtaBuilds.service');
@@ -63,23 +61,6 @@ async function handleCommand(interaction) {
 
   if (interaction.commandName === 'notificacoes') {
     return interaction.reply(eventNotificationPreferences.preferencePayload(interaction.user.id));
-  }
-
-  if (interaction.commandName === 'give') {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const action = interaction.options.getSubcommand();
-    if (action === 'criar') {
-      const result = await giveaways.createFromCommand(interaction);
-      return interaction.editReply({ content: result.content, allowedMentions: { parse: [] } });
-    }
-    if (action === 'editar') {
-      const result = await giveaways.editFromCommand(interaction);
-      return interaction.editReply({ content: result.content, allowedMentions: { parse: [] } });
-    }
-    if (action === 'cancelar') return interaction.editReply(await giveaways.cancelFromCommand(interaction));
-    if (action === 'encerrar') return interaction.editReply(await giveaways.finishFromCommand(interaction));
-    if (action === 'refazer') return interaction.editReply(await giveaways.rerollFromCommand(interaction));
-    throw new Error('Acao de sorteio desconhecida.');
   }
 
   if (interaction.commandName === 'setup') {
@@ -298,22 +279,6 @@ async function handleCommand(interaction) {
           new ButtonBuilder().setCustomId(`accounts:cancel_merge:${preview.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
         )
       ]
-    });
-  }
-
-  if (interaction.commandName === 'publicar_rank') {
-    if (!can(interaction.member, 'importCsv')) {
-      return interaction.reply({ content: 'Voce nao tem permissao para publicar rankings.', flags: MessageFlags.Ephemeral });
-    }
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const period = interaction.options.getString('periodo');
-    const result = period === 'daily'
-      ? await dailyPveRanking.replaceDailyRanking(interaction.client)
-      : await dailyPveRanking.publishRanking(interaction.client, { period });
-    return interaction.editReply({
-      content: period === 'daily' && result.replacedMessageId
-        ? `Ranking diario de hoje atualizado em <#${result.channelId}>; a publicacao anterior foi removida.`
-        : `Ranking ${period === 'weekly' ? 'semanal' : 'diario'} publicado em <#${result.channelId}> com ${result.totalPlayers} jogadores.`
     });
   }
 

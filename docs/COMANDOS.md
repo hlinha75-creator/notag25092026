@@ -33,12 +33,10 @@ O registro entregue pelo bot vem de [src/commands/definitions.js](../src/command
 | /verificar_membros | Filtra membros pelo tempo desde a entrada no Discord. |
 | /ausentes_guild | Lista usuários com cargo Membro ausentes da lista da guilda. |
 | /mesclar_contas | Mostra uma prévia de vinculação de duas contas para confirmação da equipe autorizada. |
-| /publicar_rank | Publica o ranking de fama diário ou semanal. |
 | /exportar | Exporta saldos, transações, auditoria, voz e membros Discord em HTML com opção CSV. |
 | /importar | Abre a importação de saldos com prévia e confirmação. |
 | /sincronizar_albion | Importa membros e dados manuais de fama conforme as opções registradas. |
 | /inativos | Gera prévia de inatividade de eventos ou convidados. |
-| /give | Cria, edita, cancela, encerra ou refaz sorteios. |
 | /verificacao_guild | Inicia, confirma, atualiza, consulta ou finaliza a verificação em voz. |
 
 ## Comandos de mensagem e ferramentas

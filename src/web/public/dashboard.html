@@ -37,7 +37,6 @@
           <p>Desempenho</p>
           <a class="nav-item" id="intelligence-link" href="/intelligence/staff" hidden><span class="nav-symbol">◈</span>Intelligence</a>
           <a class="nav-item" href="/primetime"><span class="nav-symbol">◷</span>Prime Time</a>
-          <a class="nav-item" href="/regear"><span class="nav-symbol">☠</span>Mortes e regear</a>
           <button class="nav-item" data-view="rankings"><span class="nav-symbol">↗</span>Rankings</button>
           <button class="nav-item" data-view="ranking-import"><span class="nav-symbol">↑</span>Importar tabelas</button>
           <button class="nav-item" data-view="albion-data"><span class="nav-symbol">▤</span>Dados Albion</button>
@@ -76,7 +75,6 @@
             <article class="panel"><div class="panel-head"><div><span>Campanha ativa</span><h3 id="campaign-title">Meta da guilda</h3></div></div><div id="campaign-card"></div></article>
           </div>
           <div class="dashboard-grid equal">
-            <article class="panel"><div class="panel-head"><div><span>Ranking semanal</span><h3>Fama PvE</h3></div><button class="text-button" data-go="rankings">Ver ranking</button></div><div class="ranking-list" id="pve-ranking-mini"></div></article>
             <article class="panel"><div class="panel-head"><div><span>Ranking semanal</span><h3>Participação em eventos</h3></div><button class="text-button" data-go="rankings">Ver ranking</button></div><div class="ranking-list" id="participation-ranking-mini"></div></article>
           </div>
           <article class="panel"><div class="panel-head"><div><span>Movimentação</span><h3>Depósitos recentes</h3></div><button class="text-button" data-go="deposits">Ver todos</button></div><div class="table-wrap"><table><thead><tr><th>Jogador</th><th>Motivo</th><th>Data</th><th class="number-cell">Valor</th></tr></thead><tbody id="recent-deposits-table"></tbody></table></div></article>
@@ -164,7 +162,6 @@
           <div class="view-subheading"><div><h2>Classificações All-time</h2><p>Desempenho acumulado nas categorias importadas.</p></div></div>
           <div class="ranking-tabs" id="ranking-tabs" role="tablist" aria-label="Categorias de classificação">
             <button class="ranking-tab active" type="button" role="tab" aria-selected="true" data-ranking-category="overall">Geral</button>
-            <button class="ranking-tab" type="button" role="tab" aria-selected="false" data-ranking-category="pve">PvE</button>
             <button class="ranking-tab" type="button" role="tab" aria-selected="false" data-ranking-category="pvp">PvP</button>
             <button class="ranking-tab" type="button" role="tab" aria-selected="false" data-ranking-category="gathering">Coleta</button>
             <button class="ranking-tab" type="button" role="tab" aria-selected="false" data-ranking-category="crafting">Craft</button>
@@ -176,7 +173,7 @@
             <div class="table-wrap"><table class="fame-ranking-table"><thead id="fame-ranking-head"></thead><tbody id="fame-ranking-table"></tbody></table></div>
           </article>
           <div class="view-subheading"><div><h2>Atividade recente</h2><p>Rankings semanais mantidos para acompanhamento operacional.</p></div></div>
-          <div class="dashboard-grid equal"><article class="panel"><div class="panel-head"><div><span id="pve-period">Semana</span><h3>Fama PvE</h3></div></div><div class="ranking-list large" id="pve-ranking-full"></div></article><article class="panel"><div class="panel-head"><div><span id="participation-period">Últimos 7 dias</span><h3>Participação em eventos</h3></div></div><div class="ranking-list large" id="participation-ranking-full"></div></article></div>
+          <article class="panel"><div class="panel-head"><div><span id="participation-period">Últimos 7 dias</span><h3>Participação em eventos</h3></div></div><div class="ranking-list large" id="participation-ranking-full"></div></article>
         </section>
         <section class="view" id="view-ranking-import" data-title="Importar tabelas" data-kicker="Desempenho">
           <div class="view-heading"><div><h2>Importar classificações</h2><p>Envie uma categoria All-time por vez. Nada será salvo antes da confirmação.</p></div><button class="button button-ghost import-undo" id="fame-undo" type="button">Desfazer última importação</button></div>

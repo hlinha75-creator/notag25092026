@@ -210,7 +210,6 @@ async function changeEventParticipation(button) {
 
 const rankingConfig = {
   overall: { rank: 'overall_rank', value: 'overall_score', label: 'Geral', suffix: ' pts' },
-  pve: { rank: 'pve_fame_rank', value: 'pve_fame', label: 'PvE' },
   pvp: { rank: 'pvp_fame_rank', value: 'pvp_fame', label: 'PvP' },
   gathering: { rank: 'gathering_fame_rank', value: 'gathering_fame', label: 'Coleta' },
   crafting: { rank: 'crafting_fame_rank', value: 'crafting_fame', label: 'Craft' }

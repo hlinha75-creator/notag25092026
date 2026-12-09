@@ -158,7 +158,6 @@ function renderOverview(data) {
   ].join('');
   renderActivity(overview.activity);
   renderCampaign(campaign);
-  renderRanking('pve-ranking-mini', data.rankings.pve.rows, 'pve', 5);
   renderRanking('participation-ranking-mini', data.rankings.participation.rows, 'participation', 5);
   const deposits = overview.recentDeposits;
   document.querySelector('#recent-deposits-table').innerHTML = deposits.length
@@ -591,9 +590,7 @@ function sortTransactions(rows, sort) {
 }
 
 function renderRankings(rankings) {
-  document.querySelector('#pve-period').textContent = rankings.pve.label;
   document.querySelector('#participation-period').textContent = rankings.participation.label;
-  renderRanking('pve-ranking-full', rankings.pve.rows, 'pve');
   renderRanking('participation-ranking-full', rankings.participation.rows, 'participation');
   renderSeasonRanking(rankings.season);
   renderFameRankings(rankings.fame);
@@ -638,7 +635,6 @@ function renderSeasonRanking(season) {
 const fameCategoryLabels = { pve: 'PvE', pvp: 'PvP', gathering: 'Coleta', crafting: 'Craft' };
 const fameRankingConfigs = {
   overall: { label: 'Geral', title: 'Classificação geral', valueField: 'overall_score', rankField: 'overall_rank', score: true },
-  pve: { label: 'PvE', title: 'Classificação PvE', valueField: 'pve_fame', rankField: 'pve_fame_rank' },
   pvp: { label: 'PvP', title: 'Classificação PvP', valueField: 'pvp_fame', rankField: 'pvp_fame_rank' },
   gathering: { label: 'Coleta', title: 'Classificação de coleta', valueField: 'gathering_fame', rankField: 'gathering_fame_rank' },
   crafting: { label: 'Craft', title: 'Classificação de craft', valueField: 'crafting_fame', rankField: 'crafting_fame_rank' }
@@ -693,7 +689,7 @@ function renderFameRankings(fameData) {
   document.querySelector('#fame-ranking-period').textContent = latest ? `All-time · ${formatDate(latest.created_at)}` : 'All-time · sem importação';
   setSummary('fame-ranking-summary', sorted.length, rows.length);
 
-  const generalColumns = '<tr><th>Posição</th><th>Jogador</th><th>Vínculo</th><th class="number-cell">Índice geral</th><th class="number-cell">PvE</th><th class="number-cell">PvP</th><th class="number-cell">Coleta</th><th class="number-cell">Craft</th></tr>';
+  const generalColumns = '<tr><th>Posição</th><th>Jogador</th><th>Vínculo</th><th class="number-cell">Índice geral</th><th class="number-cell">PvP</th><th class="number-cell">Coleta</th><th class="number-cell">Craft</th></tr>';
   const categoryColumns = `<tr><th>Posição</th><th>Jogador</th><th>Vínculo</th><th class="number-cell">Pontos ${escapeHtml(config.label)}</th><th class="number-cell">Índice geral</th></tr>`;
   document.querySelector('#fame-ranking-head').innerHTML = state.rankingCategory === 'overall' ? generalColumns : categoryColumns;
   document.querySelector('#fame-ranking-table').innerHTML = sorted.length ? sorted.map((row) => {
@@ -702,11 +698,11 @@ function renderFameRankings(fameData) {
     const player = `<td class="primary-cell">${escapeHtml(row.albion_name)}<span class="secondary-text">${escapeHtml(discordLabel)}</span></td>`;
     const link = `<td>${row.linked ? '<span class="badge member">Vinculado</span>' : '<span class="badge pending">Aguardando vínculo</span>'}</td>`;
     if (state.rankingCategory === 'overall') {
-      return `<tr><td class="ranking-table-position">${position}</td>${player}${link}<td class="number-cell ranking-primary-value">${escapeHtml(fameValue(row, config))}</td><td class="number-cell">${Number(row.pve_fame || 0) > 0 ? escapeHtml(compact.format(row.pve_fame)) : '<span class="no-points">Sem pontos</span>'}</td><td class="number-cell">${Number(row.pvp_fame || 0) > 0 ? escapeHtml(compact.format(row.pvp_fame)) : '<span class="no-points">Sem pontos</span>'}</td><td class="number-cell">${Number(row.gathering_fame || 0) > 0 ? escapeHtml(compact.format(row.gathering_fame)) : '<span class="no-points">Sem pontos</span>'}</td><td class="number-cell">${Number(row.crafting_fame || 0) > 0 ? escapeHtml(compact.format(row.crafting_fame)) : '<span class="no-points">Sem pontos</span>'}</td></tr>`;
+      return `<tr><td class="ranking-table-position">${position}</td>${player}${link}<td class="number-cell ranking-primary-value">${escapeHtml(fameValue(row, config))}</td><td class="number-cell">${Number(row.pvp_fame || 0) > 0 ? escapeHtml(compact.format(row.pvp_fame)) : '<span class="no-points">Sem pontos</span>'}</td><td class="number-cell">${Number(row.gathering_fame || 0) > 0 ? escapeHtml(compact.format(row.gathering_fame)) : '<span class="no-points">Sem pontos</span>'}</td><td class="number-cell">${Number(row.crafting_fame || 0) > 0 ? escapeHtml(compact.format(row.crafting_fame)) : '<span class="no-points">Sem pontos</span>'}</td></tr>`;
     }
     const overall = row.overall_score === null ? 'Sem pontos' : `${Number(row.overall_score).toFixed(1)} pts`;
     return `<tr><td class="ranking-table-position">${position}</td>${player}${link}<td class="number-cell ranking-primary-value">${escapeHtml(fameValue(row, config))}</td><td class="number-cell">${escapeHtml(overall)}</td></tr>`;
-  }).join('') : emptyRow(state.rankingCategory === 'overall' ? 8 : 5, 'Nenhum jogador encontrado com estes filtros.');
+  }).join('') : emptyRow(state.rankingCategory === 'overall' ? 7 : 5, 'Nenhum jogador encontrado com estes filtros.');
 }
 
 function resetFamePreview() {

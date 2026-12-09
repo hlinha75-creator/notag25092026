@@ -10,7 +10,7 @@ Plataforma oficial da guild NOTAG para Albion Online, composta por:
 - portal do membro;
 - dashboard operacional da staff.
 
-A plataforma existe para organizar eventos, controlar participacao em voz, calcular loot split, manter saldos de prata, registrar membros, lidar com saques/depositos, oferecer jogos e sorteios e reduzir trabalho manual da staff.
+A plataforma existe para organizar eventos, controlar participacao em voz, calcular loot split, manter saldos de prata, registrar membros, lidar com saques/depositos e reduzir trabalho manual da staff.
 
 Prioridade do projeto:
 - simples de manter;
@@ -19,24 +19,23 @@ Prioridade do projeto:
 - comandos slash apenas para setup e manutencao;
 - se ficar complexo demais, preferir refazer simples em vez de evoluir sem controle.
 
-## Recursos Desativados
+## Recursos retirados
 
-Estes modulos podem continuar no repositorio para consulta historica, mas nao devem ser ligados ao runtime sem decisao explicita:
-- anuncio e agendamento unico da defesa da HO em Sunstrand Shoal de 22/07/2026;
-- leiloes;
-- enquetes manuais;
-- enquete diaria Black For-Fun;
-- OCR de prints;
-- FAQ/conversa automatica por palavras-chave;
-- backend antigo do idle game;
-- objetivos antigos;
+Estes recursos foram retirados do codigo em execucao. As migracoes ja aplicadas continuam imutaveis e as tabelas antigas podem permanecer no SQLite, mas o runtime nao publica, nao sorteia e nao atende as rotas correspondentes:
+- ranking PvE e a publicacao automatica ou manual de fama (`/publicar_rank` e o Top 5 do site);
+- sorteios, inclusive `/give`, o sorteio em massa de 22/08/2026 e o sorteio de jogadores constantes;
+- central de regear;
 - painel antigo de membro;
-- auditoria/renomeacao de canais por comando;
-- ranking semanal antigo desconectado do runtime.
+- leiloes;
+- enquetes manuais e a enquete diaria Black For-Fun;
+- FAQ/conversa automatica por palavras-chave;
+- OCR de prints;
+- backend antigo do idle game;
+- anuncio e agendamento unico da defesa da HO em Sunstrand Shoal de 22/07/2026.
 
-Tabelas antigas desses recursos podem existir em bancos ja migrados, mas o runtime do bot nao deve expor comandos, botoes, handlers ou modulos para eles.
+Os paineis operacionais de criar evento, registro, saldo, arquivo e ADM permanecem. O minigame publico do site tambem permanece. Objetivos antigos e a auditoria/renomeacao de canais por comando continuam fora do runtime.
 
-Jogos e sorteios atuais fazem parte permanente do produto e nao devem ser retirados. O sorteio em massa de 82 premios de 22/08/2026 e uma campanha encerrada e nao deve continuar agendado nem receber novas operacoes.
+Um botao antigo desses recursos responde que o recurso foi desligado. Nao religar esses modulos sem decisao explicita.
 
 ## Stack
 

@@ -6,7 +6,7 @@ const { publicBuildInfo } = require('../runtime/buildInfo');
 const fame = require('../modules/albion/fame.service');
 const operationalData = require('../modules/albion/operationalData.service');
 const { baseEmbed, safeSend } = require('../utils/discord');
-const { getDashboardData, publicFameRankings } = require('./dashboard.repository');
+const { getDashboardData } = require('./dashboard.repository');
 const { getPortalData } = require('./portal.repository');
 const { changePortalParticipation } = require('./portal-events.service');
 const { cancelPortalWithdraw, editPortalWithdraw, requestPortalWithdraw } = require('./portal-finance.service');
@@ -20,8 +20,6 @@ const { getRegistrationQueue, manageStaffRegistration } = require('./staff-regis
 const { getMemberRosterData, manageMemberRoster } = require('./staff-member-roster.service');
 const { getCommandIntelligenceData, getMemberIntelligenceData } = require('./command-intelligence.service');
 const { getPrimeTimeData } = require('./primetime.service');
-const { getRegearData, setRegearStatus } = require('./regear.service');
-const constantPlayersRaffle = require('../modules/giveaways/constantPlayersRaffle.service');
 const { getDatabase } = require('../database/connection');
 const { completeOnboarding, ensureGuestMember, handleOnboardingIssue, onboardingConfigured } = require('./onboarding');
 const { notFoundPage, renderBattleReportPage } = require('./battle-report.service');
@@ -211,6 +209,21 @@ async function notifyFameImport(client, session, result) {
   });
 }
 
+function isRetiredPath(pathname) {
+  return pathname === '/regear'
+    || pathname === '/sorteio'
+    || pathname === '/sorteio-loot'
+    || pathname === '/sorteio240926'
+    || pathname === '/sorteio/verificar'
+    || pathname === '/api/regear'
+    || pathname === '/api/regear/status'
+    || pathname === '/api/sorteio'
+    || pathname === '/api/public/sorteio240926'
+    || pathname === '/api/sorteio240926/confirm'
+    || pathname === '/api/public/rankings'
+    || /^\/sorteio-imagem-[123]\.png$/.test(pathname);
+}
+
 function createRequestHandler(client, options = {}) {
   const isProduction = env.nodeEnv === 'production';
   const secureCookie = isProduction || env.dashboardBaseUrl.startsWith('https://');
@@ -224,6 +237,9 @@ function createRequestHandler(client, options = {}) {
     const portalSession = readPortalSession(cookies[PORTAL_SESSION_COOKIE], env.dashboardSessionSecret);
 
     try {
+      if (isRetiredPath(url.pathname)) {
+        return json(res, 410, { error: 'Este recurso foi desligado.' }, isProduction);
+      }
       if (req.method === 'POST' && url.pathname === '/api/join/complete') {
         if (!joinSession) return json(res, 401, { error: 'Sua sessão de entrada expirou. Comece novamente.' }, isProduction);
         const expectedOrigin = new URL(env.dashboardBaseUrl).origin;
@@ -483,25 +499,6 @@ function createRequestHandler(client, options = {}) {
           return json(res, Number(error.statusCode || 400), { error: error.message || 'Não foi possível atualizar a lista de membros.' }, isProduction);
         }
       }
-      if (req.method === 'POST' && url.pathname === '/api/sorteio240926/confirm') {
-        const identity = portalSession || session;
-        if (!identity) return json(res, 401, { error: 'Entre com o Discord para confirmar seu prêmio.' }, isProduction);
-        const access = await portalAccess(client, identity.id);
-        if (!access) return json(res, 403, { error: 'Entre no servidor da NoTag com sua conta vencedora.' }, isProduction);
-        const expectedOrigin = new URL(env.dashboardBaseUrl).origin;
-        if (req.headers.origin !== expectedOrigin) return json(res, 403, { error: 'Origem inválida.' }, isProduction);
-        if (!String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded')) {
-          return json(res, 415, { error: 'Formato de formulário inválido.' }, isProduction);
-        }
-        const form = await readFormBody(req);
-        if (!identity.csrf || form.get('csrf') !== identity.csrf) return json(res, 403, { error: 'Sua sessão precisa ser renovada.' }, isProduction);
-        try {
-          const state = constantPlayersRaffle.confirmPrize({ discordId: identity.id, slotNumber: form.get('slot') });
-          return json(res, 200, { state }, isProduction);
-        } catch (error) {
-          return json(res, Number(error.statusCode || 400), { error: error.message || 'Não foi possível confirmar o prêmio.' }, isProduction);
-        }
-      }
       if (req.method === 'POST' && url.pathname === '/api/staff/albion-data') {
         if (!session) return json(res, 401, { error: 'Sessão da staff necessária.' }, isProduction);
         const access = await dashboardAccess(client, session);
@@ -657,39 +654,6 @@ function createRequestHandler(client, options = {}) {
           return json(res, Number(error.statusCode || 400), { error: error.message || 'Não foi possível criar o evento.' }, isProduction);
         }
       }
-      if (req.method === 'POST' && url.pathname === '/api/regear/status') {
-        if (!portalSession) return json(res, 401, { error: 'Entre com o Discord para gerenciar o regear.' }, isProduction);
-        const access = await portalAccess(client, portalSession.id);
-        if (!access?.full) return json(res, 403, { error: 'Acesso de Staff ou ADM necessário.' }, isProduction);
-        const expectedOrigin = new URL(env.dashboardBaseUrl).origin;
-        if (req.headers.origin !== expectedOrigin) return json(res, 403, { error: 'Origem inválida.' }, isProduction);
-        if (!String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded')) {
-          return json(res, 415, { error: 'Formato de formulário inválido.' }, isProduction);
-        }
-        const form = await readFormBody(req);
-        if (!portalSession.csrf || form.get('csrf') !== portalSession.csrf) {
-          return json(res, 403, { error: 'Sua sessão precisa ser renovada. Atualize a página e tente novamente.' }, isProduction);
-        }
-        try {
-          const result = setRegearStatus(options.db || getDatabase(), {
-            eventId: form.get('eventId'),
-            status: form.get('status'),
-            actorId: portalSession.id
-          });
-          const payload = await getRegearData(client, portalSession.id, {
-            staff: true,
-            canManage: true,
-            db: options.db || getDatabase()
-          });
-          const renewedPortal = createPortalSession(portalSession, env.dashboardSessionSecret, access);
-          const renewedMaxAge = access.privileged ? PORTAL_PRIVILEGED_MAX_AGE_SECONDS : PORTAL_MEMBER_MAX_AGE_SECONDS;
-          return json(res, 200, { result, regear: { ...payload, csrf: portalSession.csrf } }, isProduction, {
-            'Set-Cookie': cookie(PORTAL_SESSION_COOKIE, renewedPortal, { maxAge: renewedMaxAge, secure: secureCookie })
-          });
-        } catch (error) {
-          return json(res, Number(error.statusCode || 400), { error: error.message || 'Não foi possível atualizar o regear.' }, isProduction);
-        }
-      }
       if (req.method !== 'GET') {
         send(res, 405, 'Método não permitido.', { Allow: 'GET', 'Content-Type': 'text/plain; charset=utf-8' }, isProduction);
         return;
@@ -704,18 +668,6 @@ function createRequestHandler(client, options = {}) {
           'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://discord.com"
         });
       }
-      if (url.pathname === '/sorteio' || url.pathname === '/sorteio-loot') {
-        return redirect(res, '/?sorteio=encerrado', {}, isProduction);
-      }
-      if (url.pathname === '/sorteio240926') {
-        return serveFile(res, 'sorteio240926.html', isProduction, 'public, max-age=300', {
-          'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        });
-      }
-      const raffleImage = url.pathname.match(/^\/sorteio-imagem-([123])\.png$/);
-      if (raffleImage) {
-        return serveFile(res, `assets/sorteio-imagem-${raffleImage[1]}.png`, isProduction, 'public, max-age=86400');
-      }
       const battleRoute = url.pathname.match(/^\/batalhas\/(\d+)$/);
       if (battleRoute) {
         const page = renderBattleReportPage(battleRoute[1], options.db);
@@ -724,28 +676,12 @@ function createRequestHandler(client, options = {}) {
           'Content-Type': 'text/html; charset=utf-8'
         }, isProduction);
       }
-      if (url.pathname === '/api/public/rankings') {
-        return json(res, 200, publicFameRankings(5), isProduction);
-      }
       if (url.pathname === '/api/public/killboardguilds') {
         const period = url.searchParams.get('period') || '24h';
         if (!PERIODS[period]) return json(res, 400, { error: 'Período inválido.' }, isProduction);
         return json(res, 200, getGuildRankings(period, { db: options.db }), isProduction, {
           'Cache-Control': 'public, max-age=60'
         });
-      }
-      if (url.pathname === '/api/sorteio') {
-        return json(res, 410, { error: 'Este sorteio foi encerrado.' }, isProduction);
-      }
-      if (url.pathname === '/api/public/sorteio240926') {
-        const identity = portalSession || session;
-        return json(res, 200, {
-          state: constantPlayersRaffle.getState(identity?.id || null),
-          viewer: { authenticated: Boolean(identity), csrf: identity?.csrf || null }
-        }, isProduction, { 'Cache-Control': 'no-store' });
-      }
-      if (url.pathname === '/sorteio/verificar') {
-        return redirect(res, '/?sorteio=encerrado', {}, isProduction);
       }
       if (url.pathname === '/join') {
         if (!joinSession) return redirect(res, '/?join=required', {}, isProduction);
@@ -764,24 +700,6 @@ function createRequestHandler(client, options = {}) {
           return redirect(res, '/?auth=forbidden', { 'Set-Cookie': clearCookie(SESSION_COOKIE, secureCookie) }, isProduction);
         }
         return serveFile(res, 'dashboard.html', isProduction, 'private, no-store');
-      }
-      if (url.pathname === '/regear') {
-        if (!portalSession && session) {
-          const access = await portalAccess(client, session.id);
-          if (access) {
-            const portalToken = createPortalSession(session, env.dashboardSessionSecret, access);
-            const portalMaxAge = access.privileged ? PORTAL_PRIVILEGED_MAX_AGE_SECONDS : PORTAL_MEMBER_MAX_AGE_SECONDS;
-            return redirect(res, '/regear', {
-              'Set-Cookie': cookie(PORTAL_SESSION_COOKIE, portalToken, { maxAge: portalMaxAge, secure: secureCookie })
-            }, isProduction);
-          }
-        }
-        if (!portalSession) return redirect(res, '/join/discord', {}, isProduction);
-        const access = await portalAccess(client, portalSession.id);
-        if (!access || (access.accessLevel !== 'member' && !access.staffAllowed)) {
-          return redirect(res, '/?portal=forbidden', {}, isProduction);
-        }
-        return serveFile(res, 'regear.html', isProduction, 'private, no-store');
       }
       if (url.pathname === '/pingcontent') {
         if (!session && portalSession && await sessionCanAccessPingContent(client, portalSession)) {
@@ -971,12 +889,8 @@ function createRequestHandler(client, options = {}) {
         }, isProduction);
       }
       if (url.pathname === '/join/discord') {
-        const requestedPortalReturn = url.searchParams.get('return') === 'constant-raffle'
-          ? 'constant-raffle'
-          : cookies[PORTAL_RETURN_COOKIE];
-        const portalDestination = requestedPortalReturn === 'constant-raffle'
-          ? '/sorteio240926?confirm=1'
-          : requestedPortalReturn === 'temporada'
+        const requestedPortalReturn = cookies[PORTAL_RETURN_COOKIE];
+        const portalDestination = requestedPortalReturn === 'temporada'
           ? '/portal#temporada'
           : '/portal';
         if (portalSession && await portalAccess(client, portalSession.id)) {
@@ -1008,10 +922,7 @@ function createRequestHandler(client, options = {}) {
         });
         return redirect(res, authorizeUrl.toString(), {
           'Set-Cookie': [
-            cookie(JOIN_OAUTH_STATE_COOKIE, state, { maxAge: OAUTH_STATE_MAX_AGE_SECONDS, secure: secureCookie }),
-            ...(requestedPortalReturn === 'constant-raffle'
-              ? [cookie(PORTAL_RETURN_COOKIE, requestedPortalReturn, { maxAge: OAUTH_STATE_MAX_AGE_SECONDS, secure: secureCookie })]
-              : [])
+            cookie(JOIN_OAUTH_STATE_COOKIE, state, { maxAge: OAUTH_STATE_MAX_AGE_SECONDS, secure: secureCookie })
           ]
         }, isProduction);
       }
@@ -1035,10 +946,8 @@ function createRequestHandler(client, options = {}) {
         const existingProfile = getPortalData(discordUser.id, access?.accessLevel || 'guest', access?.privileged || false).profile;
         const portalReturn = cookies[PORTAL_RETURN_COOKIE] === 'temporada'
           ? '/portal#temporada'
-          : cookies[PORTAL_RETURN_COOKIE] === 'constant-raffle'
-              ? '/sorteio240926?confirm=1'
-            : '/portal';
-        const destination = portalReturn === '/sorteio240926?confirm=1' || access?.accessLevel === 'member' || existingProfile.albionName
+          : '/portal';
+        const destination = access?.accessLevel === 'member' || existingProfile.albionName
           ? portalReturn
           : '/join';
         return redirect(res, destination, {
@@ -1121,23 +1030,6 @@ function createRequestHandler(client, options = {}) {
         const renewedSession = createSession(session, env.dashboardSessionSecret);
         return json(res, 200, await staffDashboardPayload(client, access), isProduction, {
           'Set-Cookie': cookie(SESSION_COOKIE, renewedSession, { maxAge: SESSION_MAX_AGE_SECONDS, secure: secureCookie })
-        });
-      }
-      if (url.pathname === '/api/regear') {
-        if (!portalSession) return json(res, 401, { error: 'Entre com o Discord para acessar o regear.' }, isProduction);
-        const access = await portalAccess(client, portalSession.id);
-        if (!access || (access.accessLevel !== 'member' && !access.staffAllowed)) {
-          return json(res, 403, { error: 'Acesso de membro necessário.' }, isProduction);
-        }
-        const payload = await getRegearData(client, portalSession.id, {
-          staff: access.staffAllowed,
-          canManage: access.full,
-          db: options.db || getDatabase()
-        });
-        const renewedPortal = createPortalSession(portalSession, env.dashboardSessionSecret, access);
-        const renewedMaxAge = access.privileged ? PORTAL_PRIVILEGED_MAX_AGE_SECONDS : PORTAL_MEMBER_MAX_AGE_SECONDS;
-        return json(res, 200, { ...payload, csrf: portalSession.csrf }, isProduction, {
-          'Set-Cookie': cookie(PORTAL_SESSION_COOKIE, renewedPortal, { maxAge: renewedMaxAge, secure: secureCookie })
         });
       }
       if (url.pathname === '/api/staff/pingcontent') {

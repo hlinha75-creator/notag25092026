@@ -82,13 +82,6 @@ const commands = [
     .addUserOption((option) => option.setName('secundaria').setDescription('Outra conta do mesmo jogador.').setRequired(true))
     .addStringOption((option) => option.setName('nome').setDescription('Nome publico do jogador (opcional).').setMaxLength(80)),
   new SlashCommandBuilder()
-    .setName('publicar_rank')
-    .setDescription('Publica manualmente o ranking completo de fama Albion.')
-    .addStringOption((option) => option.setName('periodo').setDescription('Ranking a publicar').setRequired(true).addChoices(
-      { name: 'Diário', value: 'daily' },
-      { name: 'Semanal', value: 'weekly' }
-    )),
-  new SlashCommandBuilder()
     .setName('exportar')
     .setDescription('Exporta dados em HTML com botao para baixar CSV.')
     .addStringOption((option) => option
@@ -146,49 +139,6 @@ const commands = [
       .setDescription('Eventos: minutos minimos na janela para nao rebaixar. Padrao: 15.')
       .setMinValue(1)
       .setMaxValue(1440)),
-  new SlashCommandBuilder()
-    .setName('give')
-    .setDescription('Cria e gerencia sorteios dos membros.')
-    .addSubcommand((subcommand) => subcommand
-      .setName('criar')
-      .setDescription('Cria um sorteio sujeito a confirmacao do pagador.')
-      .addStringOption((option) => option.setName('titulo').setDescription('Titulo do sorteio.').setRequired(true).setMaxLength(100))
-      .addStringOption((option) => option.setName('descricao').setDescription('Descricao da campanha.').setRequired(true).setMaxLength(1000))
-      .addStringOption((option) => option.setName('premio').setDescription('Nome do premio ou valor, por exemplo: Montaria ou 50m.').setRequired(true).setMaxLength(200))
-      .addUserOption((option) => option.setName('pagador').setDescription('Quem vai pagar ou entregar o premio.').setRequired(true))
-      .addStringOption((option) => option.setName('inicio').setDescription('Inicio: DD/MM/AAAA HH:mm.').setRequired(true).setMaxLength(16))
-      .addStringOption((option) => option.setName('fim').setDescription('Fim: DD/MM/AAAA HH:mm.').setRequired(true).setMaxLength(16))
-      .addIntegerOption((option) => option.setName('ganhadores').setDescription('Quantidade de ganhadores.').setRequired(true).setMinValue(1).setMaxValue(20))
-      .addStringOption((option) => option.setName('valor').setDescription('Valor estimado em silver, por exemplo: 150m.').setMaxLength(30))
-      .addStringOption((option) => option.setName('observacoes').setDescription('Observacoes opcionais.').setMaxLength(1000)))
-    .addSubcommand((subcommand) => subcommand
-      .setName('editar')
-      .setDescription('Edita um sorteio criado por voce.')
-      .addIntegerOption((option) => option.setName('id').setDescription('Numero do sorteio.').setRequired(true).setMinValue(1))
-      .addStringOption((option) => option.setName('titulo').setDescription('Novo titulo.').setMaxLength(100))
-      .addStringOption((option) => option.setName('descricao').setDescription('Nova descricao.').setMaxLength(1000))
-      .addStringOption((option) => option.setName('premio').setDescription('Novo premio.').setMaxLength(200))
-      .addUserOption((option) => option.setName('pagador').setDescription('Novo responsavel pelo premio.'))
-      .addStringOption((option) => option.setName('inicio').setDescription('Novo inicio: DD/MM/AAAA HH:mm.').setMaxLength(16))
-      .addStringOption((option) => option.setName('fim').setDescription('Novo fim: DD/MM/AAAA HH:mm.').setMaxLength(16))
-      .addIntegerOption((option) => option.setName('ganhadores').setDescription('Nova quantidade de ganhadores.').setMinValue(1).setMaxValue(20))
-      .addStringOption((option) => option.setName('valor').setDescription('Novo valor em silver; use "nenhum" para remover.').setMaxLength(30))
-      .addStringOption((option) => option.setName('observacoes').setDescription('Novas observacoes.').setMaxLength(1000)))
-    .addSubcommand((subcommand) => subcommand
-      .setName('cancelar')
-      .setDescription('Cancela um sorteio criado por voce.')
-      .addIntegerOption((option) => option.setName('id').setDescription('Numero do sorteio.').setRequired(true).setMinValue(1))
-      .addStringOption((option) => option.setName('motivo').setDescription('Motivo do cancelamento.').setMaxLength(500)))
-    .addSubcommand((subcommand) => subcommand
-      .setName('encerrar')
-      .setDescription('Encerra agora e sorteia os ganhadores.')
-      .addIntegerOption((option) => option.setName('id').setDescription('Numero do sorteio.').setRequired(true).setMinValue(1)))
-    .addSubcommand((subcommand) => subcommand
-      .setName('refazer')
-      .setDescription('Invalida um ganhador e sorteia um substituto.')
-      .addIntegerOption((option) => option.setName('id').setDescription('Numero do sorteio.').setRequired(true).setMinValue(1))
-      .addUserOption((option) => option.setName('ganhador').setDescription('Ganhador que ficou invalido.').setRequired(true))
-      .addStringOption((option) => option.setName('motivo').setDescription('Motivo da substituicao.').setMaxLength(500))),
   new SlashCommandBuilder()
     .setName('verificacao_guild')
     .setDescription('Gerencia a confirmacao dos membros da guilda em voz.')

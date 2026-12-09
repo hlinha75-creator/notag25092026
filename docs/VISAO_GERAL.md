@@ -39,7 +39,7 @@ Por isso, ele nao e um bot generico para qualquer servidor sem ajustes. Para usa
 - Sincronizar Discord x Albion com CSV/TSV oficial.
 - Gerar listas de membros, convidados, pendentes e sem tag.
 - Verificar inatividade por eventos e por convidados.
-- Importar rank PvE e logs semanais do Albion.
+- Importar dados manuais do Albion e acompanhar o killfeed.
 - Criar objetivos temporarios no chat.
 - Gerar relatorio diario de membros Albion e voz Discord.
 - Manter painel ADM com pendencias e rotinas.
@@ -65,7 +65,7 @@ O fluxo mais importante do projeto e:
 
 Alguns detalhes nao estavam 100% lembrados no momento desta documentacao:
 
-- Funcionalidades antigas desativadas: leiloes, enquetes antigas, FAQ automatica, OCR e modulos historicos desconectados. O dashboard novo, os jogos e os sorteios atuais sao oficiais.
+- Recursos retirados do runtime: ranking PvE, sorteios, regear, leiloes, enquetes, FAQ, OCR, idle game, painel antigo de membro e anuncio da defesa de Sunstrand. Os paineis de evento, saldo, registro e ADM continuam oficiais.
 - Se existem variaveis secretas alem de `.env.example`.
 - Se o bot tem permissao administrativa completa no Discord.
 - Se existe rotina oficial de backup alem dos backups automaticos e manuais.
