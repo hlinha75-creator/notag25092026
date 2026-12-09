@@ -1,7 +1,7 @@
-const { LabelBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, LabelBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { can } = require('../config/permissions');
 const events = require('../modules/events/events.service');
-const { sizes, scheduleFromInput } = require('../modules/events/groupPreset');
+const { scheduleFromInput } = require('../modules/events/groupPreset');
 const { safeDeferReply, safeEditReply } = require('../utils/interactions');
 
 function field(id, label, maxLength, style = TextInputStyle.Short, required = true) {
@@ -12,6 +12,15 @@ function field(id, label, maxLength, style = TextInputStyle.Short, required = tr
 
 async function handle(interaction) {
   const [, action, id, owner] = interaction.customId.split(':');
+  if (action === 'manage') return require('./groupPresetManager').handle(interaction);
+  if (action === 'panel') {
+    const components = [];
+    if (can(interaction.member, 'createEvent')) components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('group_preset:open').setLabel('Teste').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('group_preset:manage').setLabel('Gerenciar composições').setStyle(ButtonStyle.Secondary)
+    ));
+    return interaction.reply({ ...events.pingContentIndexPayload(), components, flags: MessageFlags.Ephemeral });
+  }
   if (action === 'choose' || action === 'weapon' || action === 'leave') {
     const eventId = Number(id);
     if (action === 'choose') {
@@ -38,7 +47,7 @@ async function handle(interaction) {
   }
   if (action === 'open') {
     const size = new StringSelectMenuBuilder().setCustomId('size').setRequired(true)
-      .addOptions(sizes.map((value) => ({ label: `${value} membros`, value })));
+      .addOptions(require('../modules/events/guildPresets').list(interaction.guildId).map(m => ({ label: m.name, value: m.key, description: m.slots.length + ' vagas' })));
     return interaction.showModal(new ModalBuilder()
       .setCustomId(`group_preset:publish:${interaction.id}:${interaction.user.id}`)
       .setTitle('Teste · Criar evento')
@@ -48,7 +57,7 @@ async function handle(interaction) {
         field('schedule', 'Hora UTC ou minutos a partir de agora', 5)
           .setDescription('Ex.: 20:30 (hoje ou amanhã), 15 ou 120 (daqui a esse número de minutos).'),
         field('image', 'Link da imagem da build (opcional)', 1000, TextInputStyle.Short, false),
-        new LabelBuilder().setLabel('Quantidade de membros').setStringSelectMenuComponent(size)
+        new LabelBuilder().setLabel('Composição do grupo').setStringSelectMenuComponent(size)
       ));
   }
   if (action !== 'publish' || owner !== interaction.user.id) return;

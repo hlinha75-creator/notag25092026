@@ -85,3 +85,7 @@ Em `d6581e0`, o teste com os cinco emojis T8 do grupo de 5 reproduziu a exibiç�
 ## Contagem regressiva e imagem opcional no botão Teste
 
 Na candidata df49f50, dois testes de regressão falharam ao verificar o campo opcional e o horário relativo. A fixture em SQLite temporário agora publica o grupo de sete sem link e os demais com imagem, verificando os timestamps absoluto e relativo para o mesmo instante. Validação com npm test, npm run test:syntax e npm run test:repository.
+
+## Gerenciar composições, ícones e contents ativos
+
+Na homologação b938faf, o inicializador bloqueava as interações de cancelamento e o índice automático estava desativado. A migração 98 guarda modelos e preferências de ícone por servidor. O teste de integração usa SQLite temporário e o roteador Discord para duplicar um modelo, editar o nome, selecionar um emoji pela família da arma e publicar a variante. Verifica a prioridade do emoji, a preservação das inscrições e configurações já publicadas, a revisão concorrente, as permissões e a reutilização do índice ao inscrever e cancelar. Validação local com npm test (199 aprovados), npm run test:syntax e npm run test:repository.

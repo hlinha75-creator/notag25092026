@@ -3,7 +3,8 @@ const { backupDatabase } = require('./backup');
 
 const historical = require('./migrations/through88');
 const recent = require('./migrations/from90');
-const migrations = [...historical, ...recent];
+const guildGroupPresets = require('./migrations/guildGroupPresets');
+const migrations = [...historical, ...recent, guildGroupPresets];
 
 function getAppliedVersions(db) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');

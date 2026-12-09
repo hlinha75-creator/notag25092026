@@ -27,6 +27,7 @@ const compositionRules = require('./compositionRules');
 const weaponSelectionModes = require('./weaponSelectionModes');
 const weaponCatalog = require('./weaponCatalog');
 const groupPreset = require('./groupPreset');
+const guildPresets = require('./guildPresets');
 const customEventWeaponCatalog = require('./customEventWeaponCatalog.service');
 const sponsoredCtaBuilds = require('./sponsoredCtaBuilds.service');
 const {
@@ -53,7 +54,7 @@ const lootReviewCorrectionDraftLifetimeMs = 10 * 60 * 1000;
 const lootReviewCorrectionDrafts = createExpiringStore({ ttlMs: lootReviewCorrectionDraftLifetimeMs });
 let inactiveEventVoiceCleanupPromise = null;
 const pingContentIndexMessageKey = 'ping-content:event-index';
-const pingContentAutoIndexEnabled = false;
+const pendingIndexUpdates = new WeakMap();
 const emojiRefs = {
   role: {
     tank: { name: 'Tank', id: '1517095771659436153' },
@@ -354,7 +355,7 @@ function eventEmbed(event, participants = [], options = {}) {
     const start = parseAlbionEventTime(event.scheduled_time);
     const guild = options.client?.channels?.cache?.get(options.channelId)?.guild
       || options.client?.guilds?.cache?.get(ids.guildId);
-    const lines = groupPreset.groups(repo.listCustomEventSlots(event.id), participants).map((group) => {
+    const lines = groupPreset.groups(repo.listPresetSlots(event.id), participants).map((group) => {
       const { slot, occupants } = group;
       const label = groupPreset.occupancy(group);
       const item = weaponCatalog.findWeapon(slot.build_key);
@@ -781,6 +782,7 @@ function eventComponents(event, options = {}) {
         .setLabel(running ? 'Finalizar' : 'Iniciar').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`event:cancel:${event.id}:main`).setLabel('Cancelar').setStyle(ButtonStyle.Danger)
     ));
+    rows.push(groupPanelShortcut());
     return filterEventManagementComponents(rows, options.viewerCanManage);
   }
   const usesSpecialComposition = !specialVisualMode || weaponSelectionModes.normalize(specialVisualMode) === 'predefined';
@@ -906,11 +908,12 @@ async function createGroupPreset(interaction, { title, description, scheduledTim
   } catch (error) {
     console.warn('Falha ao atualizar emojis da composição, usando cache.', error.code || error.name);
   }
-  const slots = groupPreset.presetSlots(size, (key, weapon, label) =>
-    presetWeaponEmoji({ build_key: weapon.key, slot_label: label }, interaction.client, interaction.guild, emojiRefs.weapon[key])
+  const slots = guildPresets.slotsFor(interaction.guildId, size, (key, weapon, label, emojiId) =>
+    presetWeaponEmoji({ build_key: weapon.key, slot_label: label, emoji_id: emojiId }, interaction.client, interaction.guild, emojiRefs.weapon[key])
   );
   return createEventFromFields(interaction, {
     title, description, location: '', scheduledTime, requestId, contentType: 'other',
+    postChannelId: ids.channels.pingContent || ids.channels.participate,
     ...Object.fromEntries(eventRoles.map((role) => [`${role}Slots`, slots.filter((slot) => slot.role === role).length])),
     visualEvent: {
       buildsChannelId: ids.channels.outpostBuilds,
@@ -1354,10 +1357,16 @@ function isPingContentChannel(channelId) {
     && String(channelId || '') === String(ids.channels.pingContent);
 }
 
+function groupPanelShortcut() {
+  return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('group_preset:panel')
+    .setLabel('Painel de eventos').setStyle(ButtonStyle.Secondary));
+}
+
 function pingContentIndexPayload(events = repo.listInteractiveEvents()) {
   const published = events
     .filter((event) => (
       event.message_id
+      && (!event.audience || event.audience === 'public')
       && isPingContentChannel(event.message_channel_id)
       && ['created', 'running'].includes(event.status)
     ))
@@ -1397,6 +1406,7 @@ function pingContentIndexPayload(events = repo.listInteractiveEvents()) {
       .setColor(0x3182ce)
       .setFooter({ text: 'Lista atualizada automaticamente pelo bot' })
       .setTimestamp(new Date())],
+    components: [groupPanelShortcut()],
     allowedMentions: { parse: [] }
   };
 }
@@ -1415,13 +1425,21 @@ function pingContentIndexStatus(event, activeCount, totalSlots) {
 }
 
 async function syncPingContentIndex(client, providedChannel = null) {
-  if (!pingContentAutoIndexEnabled) return null;
+  if (!client || !ids.channels.pingContent) return null;
+  const prior = pendingIndexUpdates.get(client) || Promise.resolve();
+  const next = prior.catch(() => {}).then(() => updatePingContentIndex(client, providedChannel));
+  pendingIndexUpdates.set(client, next);
+  try { return await next; }
+  finally { if (pendingIndexUpdates.get(client) === next) pendingIndexUpdates.delete(client); }
+}
+
+async function updatePingContentIndex(client, providedChannel) {
   if (!ids.channels.pingContent) return null;
   let channel = providedChannel && isPingContentChannel(providedChannel.id) ? providedChannel : null;
   if (!channel && typeof client?.channels?.fetch === 'function') {
     channel = await client.channels.fetch(ids.channels.pingContent).catch(() => null);
   }
-  if (!channel || typeof channel.send !== 'function') return null;
+  if (!isPingContentChannel(channel?.id) || typeof channel.send !== 'function') return null;
 
   const stored = repo.getPersistentMessage(pingContentIndexMessageKey);
   let existing = null;
@@ -1933,7 +1951,8 @@ function presetWeaponEmoji(slot, client, guild, legacy) {
   const localItem = guildCache?.find((emoji) => canUse(emoji) && emoji.name.toLowerCase() === itemName);
   const byId = (emoji) => ids.has(emoji.id);
   const byName = (emoji) => names.has(normalizeKey(emoji.name));
-  return localItem
+  return guildCache?.find((emoji) => canUse(emoji) && emoji.id === slot.emoji_id)
+    || localItem
     || appCache?.find((emoji) => matches(emoji) && byId(emoji))
     || guildCache?.find((emoji) => canUse(emoji) && byId(emoji))
     || appCache?.find((emoji) => matches(emoji) && byName(emoji))
@@ -1943,7 +1962,7 @@ function presetWeaponEmoji(slot, client, guild, legacy) {
 
 function groupPresetChoices(interaction, eventId, { withEmojis = true } = {}) {
   activeGroupPreset(eventId);
-  const available = groupPreset.groups(repo.listCustomEventSlots(eventId), repo.listParticipants(eventId))
+  const available = groupPreset.groups(repo.listPresetSlots(eventId), repo.listParticipants(eventId))
     .filter(({ occupants, capacity }) => occupants.length < capacity || occupants.includes(interaction.user.id));
   if (!available.length) return { content: 'Todas as armas estão ocupadas.' };
   const menu = new StringSelectMenuBuilder().setCustomId(`group_preset:weapon:${eventId}`)

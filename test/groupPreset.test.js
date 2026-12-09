@@ -71,7 +71,7 @@ async function act(fixture, customId, { user = organizer, id = '1000000000000000
   const output = {};
   const input = {
     ...fixture, id, guildId, customId, user: { id: user }, member: { id: user, guild: fixture.guild }, fields, values,
-    isChatInputCommand: () => false,
+    isChatInputCommand: () => false, isChannelSelectMenu: () => false, isUserSelectMenu: () => false,
     isButton: () => !fields && !values,
     isModalSubmit: () => Boolean(fields),
     isStringSelectMenu: () => Boolean(values),
@@ -83,6 +83,8 @@ async function act(fixture, customId, { user = organizer, id = '1000000000000000
       output.payload = payload;
     },
     deferReply: async () => { input.deferred = true; },
+    update: async (payload) => { output.payload = payload; },
+    deferUpdate: async () => { input.deferred = true; },
     editReply: async (payload) => { output.payload = payload; },
     showModal: async (modal) => { output.modal = modal.toJSON(); }
   };
@@ -270,4 +272,90 @@ test('arma esgotada mantém a vaga de origem, disputa é única, troca e saída 
   repo.updateEvent(event.id, { ended_at: ended });
   repo.refreshParticipantSeconds(event.id);
   assert.equal(repo.getParticipant({ eventId: event.id, discordId: loser }).calculated_seconds, paused.calculated_seconds);
+});
+
+test('gerenciador duplica composição, preserva eventos e escolhe emoji por servidor', async () => {
+  const fixture = fakeDiscord();
+  const manage = 'group_preset:manage';
+  const denied = await act(fixture, manage, { user: 'guest' });
+  assert.match(denied.payload.content, /permissão/);
+  const catalog = require('../src/modules/events/guildPresets');
+  const open = async () => {
+    const { payload } = await act(fixture, manage);
+    return payload.components[0].components[0].data.custom_id.split(':').pop();
+  };
+  const token = await open();
+  const step = (action, args = {}) => act(fixture, manage + ':' + action + ':' + token, args);
+  await step('model', { values: ['7'] });
+  const copy = await step('copy');
+  const lines = copy.modal.components[1].components[0].value;
+  const fields = { getTextInputValue: key => key === 'name' ? '7 (PvP)' : lines.replace('1 | Tank | Incubus', '1 | Tank | Incubus PvP') };
+  assert.match((await step('copied', { fields })).payload.content, /7 vagas/);
+  await step('save');
+  const model = catalog.list(guildId).find(m => m.name === '7 (PvP)');
+  assert.ok(model);
+  assert.equal(catalog.list('other-guild').some(m => m.key === model.key), false);
+  assert.equal(catalog.list(guildId).find(m => m.key === '7').slots[0].value, 'Incubus');
+  const iconToken = await open();
+  const iconStep = (action, args = {}) => act(fixture, manage + ':' + action + ':' + iconToken, args);
+  const custom = { id: '200000000000000111', name: 'meu_icone', available: true, roles: { cache: new Collection() } };
+  const auto = { ...custom, id: '200000000000000112', name: 'T8_MAIN_MACE_HELL' };
+  fixture.guild.emojis.cache = new Collection([[auto.id, auto], [custom.id, custom]]);
+  fixture.guild.emojis.fetch = async () => fixture.guild.emojis.cache;
+  await iconStep('icons');
+  await iconStep('family', { values: ['mace'] });
+  const picker = await iconStep('item', { values: [maps.I] });
+  assert.equal(picker.payload.components[0].toJSON().components[0].options.length, 2);
+  const preview = await iconStep('emoji', { values: [custom.id] });
+  assert.match(preview.payload.content, /meu_icone/);
+  await iconStep('saveicon');
+  const id = '200000000000000125';
+  const { modal } = await act(fixture, 'group_preset:open', { id });
+  assert.ok(modal.components[4].component.options.some(o => o.label === model.name));
+  await act(fixture, modal.custom_id, { fields: submit(model.key) });
+  const event = repo.getEventCreationRequest('preset-' + id, organizer, guildId);
+  const announcement = fixture.messages.get(event.message_id).payload;
+  assert.match(announcement.embeds[0].toJSON().fields[0].value, /<:meu_icone:200000000000000111> \*\*Incubus PvP/);
+  const changed = { ...model, name: 'PvP novo', slots: model.slots.slice(1) };
+  catalog.save(guildId, changed);
+  assert.throws(() => catalog.save(guildId, changed), /mudou/);
+  catalog.setIcon(guildId, maps.I, null);
+  assert.equal(repo.listPresetSlots(event.id).length, 7);
+  const choose = await act(fixture, 'group_preset:choose:' + event.id);
+  assert.equal(choose.payload.components[0].toJSON().components[0].options[0].emoji.id, custom.id);
+});
+
+test('índice reutiliza a mensagem, abre o painel e acompanha inscrição e cancelamento', async () => {
+  const fixture = fakeDiscord();
+  const previous = ids.channels.pingContent;
+  fixture.channel.id = '200000000000000997';
+  ids.channels.pingContent = fixture.channel.id;
+  fixture.client.channels.fetch = async id => id === fixture.channel.id ? fixture.channel : null;
+  try {
+    const events = require('../src/modules/events/events.service');
+    const [index, again] = await Promise.all([1, 2].map(() => events.syncPingContentIndex(fixture.client, fixture.channel)));
+    assert.equal(index.id, again.id);
+    const id = '200000000000000126';
+    const { modal } = await act(fixture, 'group_preset:open', { id });
+    await act(fixture, modal.custom_id, { fields: submit(5) });
+    const event = repo.getEventCreationRequest('preset-' + id, organizer, guildId);
+    const getIndex = () => index.payload.embeds[0].toJSON().description;
+    assert.ok(getIndex().includes('/' + event.message_id + ')'));
+    const panel = await act(fixture, 'group_preset:panel');
+    assert.ok(panel.payload.components[0].components.some(b => b.data.custom_id === 'group_preset:manage'));
+    await act(fixture, 'group_preset:weapon:' + event.id, { values: [maps.I] });
+    assert.match(getIndex(), /1\/5/);
+    const msg = fixture.messages.get(event.message_id);
+    msg.delete = async () => fixture.messages.delete(msg.id);
+    const cancel = 'event:cancel_modal:' + event.id + ':' + fixture.channel.id + ':' + msg.id;
+    const fields = { getTextInputValue: () => 'Fim do teste' };
+    await act(fixture, cancel, { user: 'guest', fields });
+    assert.ok(fixture.messages.has(msg.id));
+    await act(fixture, cancel, { fields });
+    assert.equal(repo.getEvent(event.id).status, 'cancelled');
+    assert.equal(fixture.messages.has(msg.id), false);
+    assert.ok(!getIndex().includes('/' + msg.id + ')'));
+  } finally {
+    ids.channels.pingContent = previous;
+  }
 });

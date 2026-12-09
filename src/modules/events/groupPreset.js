@@ -79,4 +79,4 @@ function scheduleFromInput(input, now = new Date()) {
   return `${day}/${month}/${year} ${time} UTC`;
 }
 
-module.exports = { mode, sizes: Object.keys(presets), presetSlots, groups, occupancy, scheduleFromInput };
+module.exports = { weapons, mode, sizes: Object.keys(presets), presetSlots, groups, occupancy, scheduleFromInput };

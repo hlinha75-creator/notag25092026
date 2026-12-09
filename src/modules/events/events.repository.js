@@ -732,6 +732,10 @@ function getCustomEventMeta(eventId) {
   return getDatabase().prepare('SELECT * FROM custom_events WHERE event_id = ?').get(eventId);
 }
 
+function listPresetSlots(eventId) {
+  return getDatabase().prepare('SELECT * FROM custom_event_slots WHERE event_id = ? ORDER BY rowid').all(eventId);
+}
+
 function listCustomEventSlots(eventId) {
   return getDatabase()
     .prepare(`
@@ -1166,6 +1170,7 @@ module.exports = {
   listInteractiveEvents,
   listApprovedEventsForCareer,
   listCustomEventSlots,
+  listPresetSlots,
   listCustomEventDpsWeapons,
   listEventsWithTempRoles,
   listExpiredReviewChannels,
