@@ -2476,6 +2476,12 @@ async function ensureParticipantVoiceSession(interaction, event) {
     if (!moved) return { moved: false, started: false, reason: 'move_failed' };
   }
 
+  if (repo.getVisualEventBuildMeta(event.id)?.composition_mode === groupPreset.mode) {
+    const current = repo.getParticipant({ eventId: event.id, discordId: interaction.user.id });
+    if (!current?.custom_slot_index || current.is_paused || current.is_spectator) {
+      return { moved: true, started: false, reason: 'no_reserved_weapon' };
+    }
+  }
   const open = repo.getOpenVoiceSession({ eventId: event.id, discordId: interaction.user.id });
   if (!open) {
     repo.startVoiceSession({ eventId: event.id, discordId: interaction.user.id, joinedAt: now });
@@ -2515,6 +2521,7 @@ async function startEventWithGuild({ client, guild, eventId, actorId }) {
   // sao movidos junto com o grupo, mas nao iniciam sessao e continuam fora do
   // tempo contabilizado e da divisao do loot.
   const registrations = repo.listParticipants(eventId);
+  const weaponRequired = repo.getVisualEventBuildMeta(eventId)?.composition_mode === groupPreset.mode;
   for (const participant of registrations) {
     const member = guild.members.cache?.get(participant.discord_id)
       || await guild.members.fetch(participant.discord_id).catch(() => null);
@@ -2526,7 +2533,8 @@ async function startEventWithGuild({ client, guild, eventId, actorId }) {
         console.error(`[EVENTO] Nao foi possivel mover ${participant.discord_id} para ${voice.id}:`, error);
         return false;
       });
-    if (moved && !participant.is_spectator) {
+    const current = weaponRequired ? repo.getParticipant({ eventId, discordId: participant.discord_id }) : participant;
+    if (moved && current && !current.is_spectator && (!weaponRequired || (!current.is_paused && current.custom_slot_index))) {
       repo.startVoiceSession({ eventId, discordId: participant.discord_id, joinedAt: now });
     }
   }
@@ -3086,7 +3094,10 @@ async function recoverRunningEventsOnStartup(client) {
         continue;
       }
 
-      const participants = repo.listParticipants(event.id).filter((participant) => !participant.is_spectator);
+      const weaponRequired = repo.getVisualEventBuildMeta(event.id)?.composition_mode === groupPreset.mode;
+      const participants = repo.listParticipants(event.id).filter((participant) =>
+        !participant.is_spectator && (!weaponRequired || (!participant.is_paused && participant.custom_slot_index))
+      );
       for (const participant of participants) {
         const member = voiceChannel.members?.get?.(participant.discord_id)
           || await guild.members.fetch(participant.discord_id).catch(() => null);

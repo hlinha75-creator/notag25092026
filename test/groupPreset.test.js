@@ -11,6 +11,7 @@ const ids = require('../src/config/ids');
 const { getDatabase } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
 const repo = require('../src/modules/events/events.repository');
+const voiceRepo = require('../src/modules/voice/voice.repository');
 const { upsertSetupPanels } = require('../src/modules/setup/panels');
 const { handleInteraction } = require('../src/interactions/router');
 const db = getDatabase();
@@ -174,4 +175,14 @@ test('arma esgotada mantém a vaga de origem, disputa é única, troca e saída 
   assert.ok(paused.calculated_seconds >= 60);
   assert.equal(repo.getOpenVoiceSession({ eventId: event.id, discordId: loser }), undefined);
   assert.match(announce(), /Fura Brumas · 7\/8/);
+  const returned = new Date().toISOString();
+  const ended = new Date(Date.parse(returned) + 120000).toISOString();
+  voiceRepo.startSession({
+    discordId: loser, discordName: loser, channelId: 'voice-fixture', channelName: 'Evento',
+    categoryId: '', categoryName: '', joinedAt: returned
+  });
+  voiceRepo.closeOpenSession({ discordId: loser, leftAt: ended });
+  repo.updateEvent(event.id, { ended_at: ended });
+  repo.refreshParticipantSeconds(event.id);
+  assert.equal(repo.getParticipant({ eventId: event.id, discordId: loser }).calculated_seconds, paused.calculated_seconds);
 });
