@@ -53,7 +53,7 @@ function fixtureCipher() {
   if (age) {
     const identity = path.join(root, crypto.randomUUID() + '.agekey');
     const keygen = path.join(path.dirname(age), process.platform === 'win32' ? 'age-keygen.exe' : 'age-keygen');
-    execFileSync(keygen, ['-o', identity]);
+    execFileSync(keygen, ['-o', identity], { stdio: 'pipe' });
     const recipient = execFileSync(keygen, ['-y', identity], { encoding: 'utf8' }).trim();
     return ageCipher({ ageExecutable: age, ageRecipient: recipient, ageIdentity: identity });
   }
@@ -161,18 +161,32 @@ test('240 MB: recupera espaço em dois ciclos, preserva pontos protegidos e evit
   for (const name of firstThree) assert.ok(fs.existsSync(path.join(dir, name)));
 
   const retryId = blocked;
-  const child = "const s=require('./src/modules/events/events.service');try{s.approveEventPayment({eventId:Number(process.argv[1]),actorId:process.argv[2]});console.log('approved')}catch(e){if(!/pendente de pagamento/.test(e.message))throw e;console.log('already approved')}";
-  const concurrent = await Promise.all([1,2].map(() => execFile(process.execPath, ['-e', child, String(retryId), staff],
-    { cwd: path.resolve(__dirname, '..'), env: process.env, timeout: 25_000 })));
-  assert.deepEqual(concurrent.map(result => result.stdout.trim()).sort(), ['already approved','approved']);
+  const child = "const s=require('./src/modules/events/events.service');try{s.approveEventPayment({eventId:Number(process.argv[1]),actorId:process.argv[2]});console.log('approved')}catch(e){if(e.code==='SQLITE_BUSY')console.log('busy');else if(/pendente de pagamento/.test(e.message))console.log('already approved');else throw e}";
+  const launch = async id => (await execFile(process.execPath, ['-e', child, String(id), staff],
+    { cwd: path.resolve(__dirname, '..'), env: process.env, timeout: 120_000 })).stdout.trim();
+  let busyRetries = 0;
+  async function parallelApprovals(ids) {
+    const outcomes = await Promise.all(ids.map(launch));
+    for (const [index, outcome] of outcomes.entries()) {
+      if (outcome !== 'busy') continue;
+      const id = ids[index];
+      const status = reviews.getEvent(id).status;
+      assert.ok(['approved', 'pending_payment'].includes(status));
+      assertCredits(id, status === 'approved');
+      outcomes[index] = await launch(id);
+      busyRetries++;
+    }
+    return outcomes;
+  }
+  const concurrent = await parallelApprovals([retryId, retryId]);
+  assert.deepEqual(concurrent.sort(), ['already approved', 'approved']);
   approved.push(retryId);
   blocked = null;
   assertCredits(retryId, true);
 
   const separate = [createEvent(), createEvent()];
-  const simultaneous = await Promise.all(separate.map(id => execFile(process.execPath, ['-e', child, String(id), staff],
-    { cwd: path.resolve(__dirname, '..'), env: process.env, timeout: 25_000 })));
-  assert.deepEqual(simultaneous.map(result => result.stdout.trim()), ['approved', 'approved']);
+  const simultaneous = await parallelApprovals(separate);
+  assert.deepEqual(simultaneous, ['approved', 'approved']);
   approved.push(...separate);
 
   fill();
@@ -196,7 +210,7 @@ test('240 MB: recupera espaço em dois ciclos, preserva pontos protegidos e evit
     const file = receipt.identity.name + '.' + receipt.identity.sha256 + '.age';
     for (const d of dirs) assert.ok(fs.existsSync(path.join(d.root, file)));
   }
-  console.log(JSON.stringify({ cycles: 2, approvals: approved.length, credits: approved.length * players.length,
+  console.log(JSON.stringify({ cycles: 2, approvals: approved.length, credits: approved.length * players.length, busyRetries,
     archived: [first.removed.length, second.removed.length], freeAfterArchive: [first.status.freeBytes, second.status.freeBytes] }));
 });
 

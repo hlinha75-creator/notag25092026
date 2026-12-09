@@ -15,6 +15,7 @@ O arquivador inicia com até cinco snapshots estimados livres e tenta deixar sei
 - O worker confere o SHA-256 do gzip recebido, calcula o SHA-256 dos dois Age e restaura ambos em área isolada. Confere identidade byte a byte do gzip, integridade SQLite e chaves estrangeiras. Registra o recibo local e só então envia uma autorização Ed25519 vinculada ao aplicativo, ao arquivo e à data da verificação. A Discloud revalida a retenção, identidade e o SHA-256 antes de retirar o original. O worker opera um snapshot por vez.
 - Após um reinício, o nome determinístico da cópia permite reaproveitar arquivos Age existentes. Toda nova tentativa restaura e confere as duas cópias novamente. Em falha ou volume ausente, o original fica na Discloud. Se a confirmação da retirada falhar por rede, consulte o inventário e o recibo antes de repetir. Uma cópia externa inconsistente exige intervenção. O worker preserva o arquivo e sinaliza a falha.
 - O caminho de pagamento mantém o snapshot anterior à escrita e a transação financeira idempotente. Se o teto for atingido, a aprovação fica bloqueada. O bot pode iniciar e emitir o alerta quando somente o snapshot adicional de inicialização excede o teto. Outros erros de inicialização continuam visíveis.
+- Com dois processos escritores, o SQLite pode retornar SQLITE_BUSY se o primeiro snapshot exceder o timeout de escrita. Confira status e ledger antes de repetir a mesma aprovação. O arquivador opera fora dessa transação e não usa o lock do escritor.
 - O alerta chega em financeiro-staff e informa bytes livres, quantidade estimada de pagamentos e ação. Uma falha do computador ou da rede aparece como ausência de sinal do worker após 15 minutos. A ausência de candidatos indica necessidade de revisar o estoque protegido na operação manual. A rotina não descarta os arquivos Age.
 
 ## Configuração do computador e pendrive
@@ -25,7 +26,7 @@ O arquivador inicia com até cinco snapshots estimados livres e tenta deixar sei
 4. Gere um par Ed25519 dedicado aos recibos no computador. Exporte a chave privada PKCS#8 em PEM protegida por ACL e a pública SPKI em PEM. Configure unicamente a pública em Base64 (PEM completo) e o sinalizador no ambiente da aplicação isolada. Exemplo de geração de configuração pública sem exibir a chave privada no terminal:
 
 ```powershell
-node -e "const fs=require('node:fs'); const c=require('node:crypto'); const k=c.generateKeyPairSync('ed25519'); fs.writeFileSync(process.argv[1],k.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'}); console.log(k.publicKey.export({type:'spki',format:'pem'}).toString('base64'))" 'C:\ArquivosRestritos\notag-archive-receipts.pem'
+node -e "const fs=require('node:fs'); const c=require('node:crypto'); const k=c.generateKeyPairSync('ed25519'); fs.writeFileSync(process.argv[1],k.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'}); console.log(Buffer.from(k.publicKey.export({type:'spki',format:'pem'})).toString('base64'))" 'C:\ArquivosRestritos\notag-archive-receipts.pem'
 ```
 
 5. No app de homologação configure BACKUP_ARCHIVE_AUTOMATION=1 e BACKUP_ARCHIVE_PUBLIC_KEY com a saída acima. A configuração de produção fica para uma autorização separada. Crie o JSON de configuração fora do checkout. Campos usados pelo worker:
