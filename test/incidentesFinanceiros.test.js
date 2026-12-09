@@ -16,6 +16,8 @@ const { migrate } = require('../src/database/migrate');
 const finance = require('../src/modules/finance/finance.service');
 const repo = require('../src/modules/finance/finance.repository');
 const events = require('../src/modules/events/events.service');
+const eventsRepo = require('../src/modules/events/events.repository');
+const balanceBackup = require('../src/modules/csv/balanceBackup.service');
 const { handleInteraction } = require('../src/interactions/router');
 const { handleModal } = require('../src/interactions/modals');
 const { createRequestHandler } = require('../src/web/server');
@@ -147,8 +149,11 @@ test('saque confirma a interação antes da cópia, reporta teto, e o retry debi
   assert.equal(ledger(userId).length, 1);
 });
 
-test('aprovação de loot barra antes de creditar quando falta espaço e paga uma vez após liberar capacidade da fixture', (t) => {
-  const userId = '823456789012345678';
+test('botão de aprovação confirma antes do backup e o retry credita cada participante uma vez', async (t) => {
+  const participants = [
+    ['823456789012345678', 3_000_000],
+    ['923456789012345678', 1_500_000]
+  ];
   const previousMode = env.nodeEnv;
   const previousCap = process.env.BACKUP_MAX_BYTES;
   t.after(() => {
@@ -160,14 +165,62 @@ test('aprovação de loot barra antes de creditar quando falta espaço e paga um
   process.env.BACKUP_MAX_BYTES = '100';
   const inserted = db.prepare("INSERT INTO events (event_code,title,creator_id,status) VALUES ('EVT-FIXTURE','Fixture',?,'pending_payment')").run(staffId);
   const eventId = Number(inserted.lastInsertRowid);
-  db.prepare("INSERT INTO event_participants (event_id,discord_id,role,payout_amount) VALUES (?,?, 'dps',3000000)").run(eventId,userId);
-  const approve = () => events.approveEventPayment({ eventId, actorId: staffId });
-  assert.throws(approve, { code: 'BACKUP_BUDGET_EXCEEDED' });
-  assert.equal(ledger(userId).length, 0);
-  assert.equal(db.prepare('SELECT status FROM events WHERE id=?').get(eventId).status, 'pending_payment');
+  eventsRepo.upsertReview({ eventId, lootTotal: 4_500_000, repair: 0, silverBags: 0, taxPercent: 0, netLoot: 4_500_000, status: 'pending_approval' });
+  const insertParticipant = db.prepare("INSERT INTO event_participants (event_id,discord_id,role,payout_amount) VALUES (?,?,'dps',?)");
+  for (const [userId, amount] of participants) insertParticipant.run(eventId, userId, amount);
+
+  t.mock.method(events, 'syncEventWorkflowMessages', async () => {});
+  t.mock.method(events, 'grantRaidAvalonRewards', async () => ({}));
+  t.mock.method(events, 'scheduleReviewChannelDeletion', async () => {});
+  t.mock.method(balanceBackup, 'postEventBalanceBackup', async () => {});
+  const logged = t.mock.method(console, 'warn', () => {});
+  const steps = [];
+  const files = () => fs.readdirSync(path.join(directory, 'backups')).sort();
+  const before = files();
+  const call = ({ expired = false } = {}) => {
+    const interaction = {
+      customId: 'event:approve:' + eventId, user: { id: staffId }, member, client: discord,
+      isChatInputCommand: () => false, isButton: () => true,
+      message: { id: 'finance-event-message', edit: async () => {} },
+      deferReply: async () => {
+        steps.push('deferred');
+        if (expired) throw Object.assign(new Error('Unknown interaction'), { code: 10062 });
+        interaction.deferred = true;
+        if (steps.length === 2) assert.equal(eventsRepo.getReview(eventId).finance_message_id, null);
+      },
+      editReply: async payload => { steps.push(payload.content); }
+    };
+    return handleInteraction(interaction);
+  };
+
+  await call({ expired: true });
+  assert.deepEqual(steps, ['deferred']);
+  assert.equal(eventsRepo.getReview(eventId).finance_message_id, null);
+  await call();
+  assert.equal(steps[1], 'deferred');
+  assert.match(steps[2], /Orçamento de backups excedido.*evento continua pendente.*saldos não foram creditados/);
+  assert.ok(logged.mock.calls.some(x => x.arguments[1]?.code === 'BACKUP_BUDGET_EXCEEDED'));
+  assert.deepEqual(files(), before);
+  assert.equal(eventsRepo.getEvent(eventId).status, 'pending_payment');
+  assert.equal(eventsRepo.getReview(eventId).status, 'pending_approval');
+  assert.equal(eventsRepo.getReview(eventId).approved_by, null);
+  for (const [userId] of participants) {
+    assert.equal(ledger(userId).length, 0);
+    assert.equal(repo.getBalance(userId), 0);
+  }
+
   process.env.BACKUP_MAX_BYTES = '240000000';
-  approve();
-  assert.throws(approve, /pendente de pagamento/);
-  assert.equal(ledger(userId).length, 1);
-  assert.equal(repo.getBalance(userId), 3_000_000);
+  await call();
+  assert.match(steps.at(-1), /Pagamento aprovado e saldos depositados/);
+  assert.equal(eventsRepo.getEvent(eventId).status, 'approved');
+  assert.equal(eventsRepo.getReview(eventId).approved_by, staffId);
+  const afterPayment = files();
+  assert.equal(afterPayment.length, before.length + 1);
+  await call();
+  assert.match(steps.at(-1), /nao esta pendente de pagamento/);
+  assert.deepEqual(files(), afterPayment);
+  for (const [userId, amount] of participants) {
+    assert.deepEqual(ledger(userId).map(row => [row.type, row.amount]), [['event_payout', amount]]);
+    assert.equal(repo.getBalance(userId), amount);
+  }
 });

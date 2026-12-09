@@ -1412,16 +1412,23 @@ async function handleButton(interaction) {
       if (!can(interaction.member, 'approvePayment')) {
         return interaction.reply({ content: 'Voce nao tem permissao para aprovar pagamento.', flags: MessageFlags.Ephemeral });
       }
+      if (!await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
       if (interaction.message?.id) {
         eventsRepo.updateReviewMetadata(eventId, { finance_message_id: interaction.message.id });
       }
       const current = eventsRepo.getEvent(eventId);
       if (!current || current.status !== 'pending_payment') {
         await interaction.message.edit({ components: [] }).catch(() => {});
-        return interaction.reply({ content: 'Este evento nao esta pendente de pagamento. O botao foi removido.', flags: MessageFlags.Ephemeral });
+        return safeEditReply(interaction, { content: 'Este evento nao esta pendente de pagamento. O botao foi removido.' });
       }
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const paymentResult = events.approveEventPayment({ eventId, actorId: interaction.user.id });
+      let paymentResult;
+      try {
+        paymentResult = events.approveEventPayment({ eventId, actorId: interaction.user.id });
+      } catch (error) {
+        if (error.code !== 'BACKUP_BUDGET_EXCEEDED') throw error;
+        console.warn('Pagamento de evento bloqueado pelo orçamento de backups:', { eventId, code: error.code, message: error.message });
+        return safeEditReply(interaction, { content: `${error.message} O evento continua pendente e os saldos não foram creditados.` });
+      }
       await events.syncEventWorkflowMessages(interaction.client, eventId);
       const transactions = Array.isArray(paymentResult) ? paymentResult : (paymentResult.transactions || []);
       const raidRewards = await events.grantRaidAvalonRewards({ guild: interaction.guild, eventId, actorId: interaction.user.id });

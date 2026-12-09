@@ -22,6 +22,7 @@
 | HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
 | Identidade de proprietário, rollback e rotinas de startup | `test/reconciliation.test.js` |
+| Aprovação de pagamento no Discord confirma antes de gravar metadados ou iniciar o backup. Ao atingir o teto, informa o erro, mantém o evento pendente e preserva os saldos. Após liberar capacidade, cada participante recebe um único crédito mesmo com nova tentativa. | `test/incidentesFinanceiros.test.js` |
 | Retenção sem remoção, três recentes e marcos protegidos, WAL confirmado, recuperação gzip, corrupção, concorrência, limite em bytes, ENOSPC, falha do compressor e ausência de cópias externas sem perda do arquivo nem escrita financeira parcial | `test/backupRetention.test.js` |
 | Voz de convidado, horário com segundos e Looter na composição CTA | `test/reconciliation.test.js` |
 | OAuth da tesouraria, salvamento de configurações e migração de regras | `test/webDashboard.test.js`, `test/eventSavedConfigurations.test.js` e `test/mandatoryRulesMigration.test.js` |
