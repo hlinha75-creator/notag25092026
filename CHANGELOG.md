@@ -1,5 +1,9 @@
 # Changelog
 
+## Correção do formulário de CTA
+
+- O formulário de loot e requisitos usa a mesma regra para exibir e ler o estoque de armas de DPS. As políticas sem esse campo e as composições sem DPS voltam a avançar para a escolha de armas.
+
 ## Candidata de retenção SQLite
 
 - Compacta e verifica novos snapshots de produção. A retenção planeja arquivamento sem excluir cópias e alerta por quantidade e orçamento de armazenamento.

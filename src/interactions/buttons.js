@@ -658,9 +658,9 @@ async function handleButton(interaction) {
       rememberedTextInput('consumables', 'Consumiveis', draft.consumables, { required: false, placeholder: 'Ex: 4x Giga Pot T7 / 2x Omelete Avaloniano T7', style: TextInputStyle.Paragraph, maxLength: 1000 }),
       rememberedTextInput('mount', 'Montaria', draft.mount, { required: false, placeholder: 'Ex: 120%+', maxLength: 200 })
     ];
-    if (draft.composition.dps > 0 && !['free', 'role_free', 'weapon_declared'].includes(draft.dpsPolicy)) fields.push(
+    if (dpsPool.requiresDpsPoolInput(draft.composition.dps, draft.dpsPolicy)) fields.push(
       rememberedTextInput('dpsPool', draft.dpsPolicy === 'caller' ? 'Armas do caller — Nome: quantidade' : 'Limites DPS — Nome: quantidade', dpsPool.formatDpsPoolText(draft.dpsPool), {
-        required: draft.composition.dps > 0,
+        required: true,
         placeholder: draft.dpsPolicy === 'caller' ? '! Prisma: 1\n! Luvas Cravadas: 1\nFura-Bruma: 2' : 'Prisma: 1\nLuvas Cravadas: 1\nFura-Bruma: 2',
         style: TextInputStyle.Paragraph,
         maxLength: 4000

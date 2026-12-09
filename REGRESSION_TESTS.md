@@ -1,5 +1,12 @@
 # Testes de regressão
 
+## Discord · Loot e requisitos de CTA
+
+- A montagem do modal omitira o campo de estoque de armas em `free`, `role_free`, `weapon_declared` e com zero DPS. O envio só dispensava a leitura em `free`. As duas condições já estavam no commit raiz `d285a06` (13/11/2026) e aparecem em `6ca31c7` e `0197378`.
+- `test/ctaDetailsModal.test.js` monta os modais pelos handlers do Discord e envia somente os campos realmente montados, usando `ModalSubmitFields`. Os 24 cenários cobrem as sete políticas, zero DPS, CTA novo, repetição de evento e modelo salvo. O teste confirma os requisitos e a passagem à composição. A planilha e o catálogo externo usam fixtures.
+- Em Windows com Node 22.22.3 e Discord.js 14.27.0, `node --test test/ctaDetailsModal.test.js` reproduziu nove falhas no código original e aprovou 24 cenários com a correção. `npm test` aprovou 216 testes. `npm run test:syntax` e `npm run test:repository` passaram.
+- A revisão dirigida comparou os campos dos modais de eventos comuns, Raid Avalon, Raid Dragão e World Boss com seus handlers, além do envio do criador visual do site. O site trata o estoque como opcional e normaliza a lista conforme a política e a contagem.
+
 ## Eventos V2 · Incremento 4
 
 - `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
