@@ -45,6 +45,8 @@ const panels = [
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('panel:create_event').setLabel('Criar Evento').setEmoji('➕').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('group_preset:open').setLabel('Teste').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('group_preset:panel').setLabel('Contents ativos / gestão').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setLabel('Criar pelo site').setEmoji('🌐').setURL(visualEventUrl).setStyle(ButtonStyle.Link),
         new ButtonBuilder().setLabel('Planilha de composições').setEmoji('📋').setURL(COMPOSITION_SHEET_URL).setStyle(ButtonStyle.Link)
       )

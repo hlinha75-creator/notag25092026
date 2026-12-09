@@ -571,7 +571,7 @@ test('evento personalizado cria telas dinamicas e salva detalhes por vaga', asyn
   }
 
   const event = await events.createCustomEventFromDraft(harness.interaction('creator-custom'), draft);
-  const message = [...harness.messages.values()][0];
+  const message = harness.messages.get(event.message_id);
   const description = message.payload.embeds[0].data.description;
   assert.match(description, /20\/07\/2099 as 18:30 UTC \u2022 <t:\d+:R>/);
   assert.match(description, /Full loot split/);

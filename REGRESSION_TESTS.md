@@ -1,5 +1,15 @@
 # Testes de regressão
 
+## Discord · Botão Teste
+
+- Na base `0197378`, o painel de criação não apresenta **Teste**. `test/groupPreset.test.js` monta o painel com Discord simulado e verifica os dois botões e a permissão de criação.
+- O teste envia os componentes reais do formulário, publica os sete tamanhos em SQLite temporário e confere ordem, IDs, horário UTC, imagem do grupo e deduplicação concorrente e persistente. Simula também a perda da resposta depois de o Discord aceitar o anúncio.
+- A última de oito vagas de Fura Brumas é disputada por duas inscrições. O teste acompanha a ocupação no anúncio e confirma que uma troca recusada preserva a vaga de origem. Troca, saída antes do início e saída com sessão de voz aberta devolvem a vaga. A saída durante o evento preserva o tempo que o participante já acumulou.
+- Em `2acb840`, a nova verificação de identidade falhou porque o grupo de 10 usava `T4_2H_HAMMER_CRYSTAL`. O teste corrigido valida exatamente um Tank **Martelo de uma mão** (`T4_MAIN_HAMMER`) nos grupos de 10, 11, 20 e 21, com emoji do item quando disponível e link para o ícone do catálogo no anúncio quando o emoji está ausente.
+- No Discord de homologação, `dc8e3e7` enviou um ID de emoji indisponível e a API recusou o menu com `COMPONENT_INVALID_EMOJI`. O teste verifica emoji próprio por ID mesmo após renomeação, aliases do catálogo, remoção da referência indisponível e reenvio do menu sem emojis personalizados se a API os recusar.
+- O formulário **Teste** aceita `HH:mm` em UTC para a próxima ocorrência ou dois ou três dígitos para minutos. O teste cobre hoje, amanhã, virada de ano, 15/120/999 minutos e entradas inválidas.
+- Execute `node --test test/groupPreset.test.js`, `npm test`, `npm run test:syntax` e `npm run test:repository`. O teste dirigido passou em Windows, Node 22.22.3, com quatro cenários.
+
 ## Eventos V2 · Incremento 4
 
 - `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
@@ -67,3 +77,15 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - Publicar pelo site atualiza o mesmo evento no Discord. A edição de informações pelo Discord atualiza o registro lido pelo site. As vagas do rascunho podem ser ajustadas no site. A composição visual publicada continua fixa para preservar inscrições e armas.
 - A proteção de edição usa revisões no SQLite, com checagem antes da escrita. Salvar um novo modelo com nome já existente abre a opção de mudar o nome no Discord e retorna conflito no site. A reserva e a recuperação da publicação continuam na migração 94.
 - Playwright em Edge, com demonstração sintética, verifica prévia automática, fuso, atalhos e larguras de 320, 390, 768 e 1440 px. Em celular, a prévia vem antes dos campos e o botão principal tem 44 px de altura.
+
+## Emojis de arma da composição no Discord
+
+Em `d6581e0`, o teste com os cinco emojis T8 do grupo de 5 reproduziu a exibição de ⚔️ para Incubus. A fixture de Discord começa com o cache vazio e disponibiliza os emojis ao consultar o servidor. A publicação e o seletor devem exibir o ID correto para cada uma das cinco armas. Validação em SQLite temporário com `npm test`, `npm run test:syntax` e `npm run test:repository`.
+
+## Contagem regressiva e imagem opcional no botão Teste
+
+Na candidata df49f50, dois testes de regressão falharam ao verificar o campo opcional e o horário relativo. A fixture em SQLite temporário agora publica o grupo de sete sem link e os demais com imagem, verificando os timestamps absoluto e relativo para o mesmo instante. Validação com npm test, npm run test:syntax e npm run test:repository.
+
+## Gerenciar composições, ícones e contents ativos
+
+Na homologação b938faf, o inicializador bloqueava as interações de cancelamento e o índice automático estava desativado. A migração 98 guarda modelos e preferências de ícone por servidor. O teste de integração usa SQLite temporário e o roteador Discord para duplicar um modelo, editar o nome, selecionar um emoji pela família da arma e publicar a variante. Verifica a prioridade do emoji, a preservação das inscrições e configurações já publicadas, a revisão concorrente, as permissões e a reutilização do índice ao inscrever e cancelar. Validação local com npm test (199 aprovados), npm run test:syntax e npm run test:repository.

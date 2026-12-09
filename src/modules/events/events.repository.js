@@ -1,4 +1,5 @@
 const { getDatabase, transaction } = require('../../database/connection');
+const { mode: groupPresetMode } = require('./groupPreset');
 
 function nextEventCode() {
   const row = getDatabase().prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get('events');
@@ -457,7 +458,9 @@ function refreshParticipantSeconds(eventId) {
   const eventSessions = db
     .prepare('SELECT * FROM event_voice_sessions WHERE event_id = ? ORDER BY discord_id, joined_at')
     .all(eventId);
-  const generalVoiceSessions = event.voice_channel_id
+  // Preset attendance requires a reserved weapon. A general voice session can
+  // continue after the participant leaves or returns without choosing a slot.
+  const generalVoiceSessions = event.voice_channel_id && getVisualEventBuildMeta(eventId)?.composition_mode !== groupPresetMode
     ? db
       .prepare(`
         SELECT discord_id, joined_at, left_at
@@ -727,6 +730,10 @@ function createCustomEventMeta({ eventId, eventDay, timeRange, lootRules, consum
 
 function getCustomEventMeta(eventId) {
   return getDatabase().prepare('SELECT * FROM custom_events WHERE event_id = ?').get(eventId);
+}
+
+function listPresetSlots(eventId) {
+  return getDatabase().prepare('SELECT * FROM custom_event_slots WHERE event_id = ? ORDER BY rowid').all(eventId);
 }
 
 function listCustomEventSlots(eventId) {
@@ -1163,6 +1170,7 @@ module.exports = {
   listInteractiveEvents,
   listApprovedEventsForCareer,
   listCustomEventSlots,
+  listPresetSlots,
   listCustomEventDpsWeapons,
   listEventsWithTempRoles,
   listExpiredReviewChannels,

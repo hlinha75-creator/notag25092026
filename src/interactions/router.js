@@ -5,6 +5,7 @@ const { handleSelect, openAdvancedEventType } = require('./selects');
 const quickEvent = require('./quickEvent');
 const eventModels = require('./eventModels');
 const eventSeries = require('./eventSeries');
+const groupPreset = require('./groupPreset');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const missions = require('../modules/missions/missions.service');
@@ -17,6 +18,7 @@ const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interacti
 async function handleInteraction(interaction) {
   try {
     if (interaction.isChatInputCommand()) return await handleCommand(interaction);
+    if (interaction.customId?.startsWith('group_preset:')) return await groupPreset.handle(interaction);
     if (interaction.customId?.startsWith('event_fast:')) {
       return await quickEvent.handle(interaction, openAdvancedEventType);
     }
@@ -48,7 +50,8 @@ async function handleInteraction(interaction) {
         const reason = interaction.fields.getTextInputValue('reason');
         const acknowledged = await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral });
         if (!acknowledged) return null;
-        if (!eventsRepo.getEvent(eventId)) {
+        const event = eventsRepo.getEvent(eventId);
+        if (!event) {
           const channel = channelId
             ? await interaction.client.channels.fetch(channelId).catch(() => null)
             : null;
@@ -62,6 +65,11 @@ async function handleInteraction(interaction) {
               : 'Esse evento já não existe no banco e não pôde ser cancelado. A mensagem antiga não foi localizada; remova-a manualmente no Discord.'
           });
         }
+        const { hasAnyRole } = require('../config/permissions');
+        if (event.creator_id !== interaction.user.id && !hasAnyRole(interaction.member, ['staff', 'adm'])) {
+          return safeEditReply(interaction, { content: 'Sem permissão para cancelar este evento.' });
+        }
+        if (!['created', 'running'].includes(event.status)) return safeEditReply(interaction, { content: 'Este evento já foi encerrado.' });
         await events.cancelEvent(interaction, eventId, reason);
         return safeEditReply(interaction, { content: 'Evento cancelado.' });
       }
