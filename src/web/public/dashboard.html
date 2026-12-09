@@ -137,6 +137,18 @@
             <article class="panel"><div class="panel-head"><div><span>Fila da staff</span><h3>Saques para analisar</h3></div><small id="withdrawals-summary"></small></div><div class="staff-withdraw-list" id="staff-withdraw-list"></div></article>
           </div>
           <div class="finance-tab-panel" data-finance-panel="balances" role="tabpanel" hidden>
+            <article class="panel" id="staff-balance-debit" hidden>
+              <h3>Registrar débito</h3>
+              <form id="staff-balance-debit-form">
+                <div class="table-controls">
+                  <label>ID Discord <input name="userId" required pattern="[0-9]{17,20}" inputmode="numeric"></label>
+                  <label>Prata a debitar <input name="amount" required pattern="[0-9]+" inputmode="numeric"></label>
+                  <label>Motivo <input name="reason" required maxlength="500"></label>
+                  <label>Saldo negativo <input name="confirmation" placeholder="Digite CONFIRMAR" maxlength="9"></label>
+                  <button class="button button-danger" type="submit">Registrar débito</button>
+                </div>
+              </form>
+            </article>
             <article class="panel"><div class="panel-head"><div><span>Saldos positivos</span><h3>Dívida real com os membros</h3></div><div class="table-controls"><input class="search-input" id="member-balance-search" type="search" placeholder="Buscar membro…" aria-label="Buscar membro com saldo"><select id="member-balance-sort" aria-label="Classificar saldos"><option value="balance-desc">Maior saldo</option><option value="balance-asc">Menor saldo</option><option value="name-asc">Nome A–Z</option><option value="name-desc">Nome Z–A</option></select></div></div><div class="result-summary" id="member-balances-summary"></div><div class="table-wrap"><table><thead><tr><th>Jogador</th><th>Discord</th><th class="number-cell">Saldo exato</th><th>Atualizado em</th></tr></thead><tbody id="member-balances-table"></tbody></table></div></article>
           </div>
           <div class="finance-tab-panel" data-finance-panel="transactions" role="tabpanel" hidden>

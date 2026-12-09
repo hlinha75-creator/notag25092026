@@ -855,14 +855,13 @@ async function handleModal(interaction) {
     const confirmation = interaction.fields.getTextInputValue('confirmation').trim();
     let applied;
     try {
-      applied = finance.applyBalanceTransaction({
-        type: 'manual_remove',
+      applied = finance.applyManualDebit({
         userId: targetId,
-        amount: -amount,
+        amount,
         reason,
         referenceType: 'admin_panel',
         referenceId: interaction.id,
-        createdBy: interaction.user.id,
+        actorId: interaction.user.id,
         allowNegative: confirmation === 'CONFIRMAR'
       });
     } catch (error) {
@@ -871,7 +870,7 @@ async function handleModal(interaction) {
     }
     await finance.notifyBalanceTransactions({
       client: interaction.client,
-      transactions: [{ userId: targetId, amount: -amount, reason, afterBalance: applied.afterBalance }]
+      transactions: [applied]
     });
     await safeSend(interaction.client, ids.channels.bankLogs, {
       content: `Saldo retirado de <@${targetId}>: -${formatSilver(amount)} por <@${interaction.user.id}>. Motivo: ${reason}`

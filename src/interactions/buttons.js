@@ -196,7 +196,9 @@ function withdrawRequestContent(request, options = {}) {
   const statusText = {
     requested: 'Aguardando pagamento',
     approved: `Aprovado: ${mentionOrDash(approvedBy)} | Aguardando pagamento`,
-    paid: `Aprovado: ${mentionOrDash(approvedBy)} | Pago: ${mentionOrDash(paidBy)}`,
+    paid: approvedBy
+      ? `Aprovado: ${mentionOrDash(approvedBy)} | Pago: ${mentionOrDash(paidBy)}`
+      : `Pago direto: ${mentionOrDash(paidBy)}`,
     refused: `Recusado: ${mentionOrDash(refusedBy)}`
   }[status] || `Status: ${status}`;
   const note = truncateInline(request.note);
@@ -1840,6 +1842,11 @@ async function handleButton(interaction) {
     return interaction.reply({ content: 'Pedido recusado. Nenhum saldo foi alterado.', flags: MessageFlags.Ephemeral });
   }
 
+  if (scope === 'finance' && ['approve_withdraw', 'refuse_withdraw', 'pay_withdraw'].includes(action)) {
+    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
+    if (action === 'pay_withdraw' && !await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
+  }
+
   if (scope === 'finance' && ['approve_withdraw', 'refuse_withdraw', 'pay_withdraw'].includes(action) && interaction.message?.id) {
     financeRepo.setWithdrawStaffMessage({
       id: Number(id),
@@ -1849,7 +1856,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'approve_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const request = financeRepo.getWithdrawRequest(Number(id));
     if (!request) return interaction.reply({ content: 'Solicitacao de saque nao encontrada.', flags: MessageFlags.Ephemeral });
     if (request.status === 'approved') {
@@ -1878,7 +1884,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'refuse_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const request = financeRepo.getWithdrawRequest(Number(id));
     if (!request) return interaction.reply({ content: 'Solicitacao de saque nao encontrada.', flags: MessageFlags.Ephemeral });
     if (request.status === 'paid') {
@@ -1900,7 +1905,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'pay_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const transaction = finance.payWithdraw({ requestId: Number(id), actorId: interaction.user.id });
     await finance.notifyBalanceTransactions({ client: interaction.client, transactions: [transaction] });
     const paidRequest = financeRepo.getWithdrawRequest(Number(id)) || {
@@ -1911,7 +1915,7 @@ async function handleButton(interaction) {
       paid_by: interaction.user.id
     };
     await interaction.message.edit({ content: withdrawRequestContent(paidRequest, { status: 'paid', paidBy: interaction.user.id }), components: [] }).catch(() => {});
-    return interaction.reply({ content: 'Saque pago e saldo descontado.', flags: MessageFlags.Ephemeral });
+    return safeEditReply(interaction, { content: 'Saque pago e saldo descontado.' });
   }
 
   if (scope === 'admin_menu') {

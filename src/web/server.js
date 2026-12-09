@@ -15,7 +15,8 @@ const {
   canAccessPingContent, createStaffVisualEvent, deletePublishedConfiguration, pingContentBootstrap, savePublishedConfiguration, updatePublishedConfiguration,
   publishExpressEvent, manageEventSeries
 } = require('./pingcontent.service');
-const { manageStaffWithdraw } = require('./staff-finance.service');
+const { debitStaffBalance, manageStaffWithdraw } = require('./staff-finance.service');
+const { can } = require('../config/permissions');
 const { getRegistrationQueue, manageStaffRegistration } = require('./staff-registration.service');
 const { getMemberRosterData, manageMemberRoster } = require('./staff-member-roster.service');
 const { getCommandIntelligenceData, getMemberIntelligenceData } = require('./command-intelligence.service');
@@ -134,7 +135,7 @@ async function dashboardAccess(client, session) {
   const roles = [...member.roles.cache.keys()];
   const full = member.id === guild.ownerId || roles.some((roleId) => ALLOWED_STAFF_ROLES.has(roleId));
   const canReviewRegistrations = full || roles.some((roleId) => REGISTRATION_REVIEW_ROLES.has(roleId));
-  return { allowed: canReviewRegistrations, full, canReviewRegistrations, roles };
+  return { allowed: canReviewRegistrations, full, canReviewRegistrations, roles, canDebit: full && can(member, 'withdrawBalance') };
 }
 
 async function sessionStillAuthorized(client, session) {
@@ -348,6 +349,32 @@ function createRequestHandler(client, options = {}) {
           });
         } catch (error) {
           return json(res, Number(error.statusCode || 400), { error: error.message || 'Não foi possível alterar o saque.' }, isProduction);
+        }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/staff/balance-debits') {
+        if (!session) return json(res, 401, { error: 'Sessão da staff necessária.' }, isProduction);
+        if (!(await dashboardAccess(client, session)).canDebit) {
+          return json(res, 403, { error: 'Sem permissão para debitar saldos.' }, isProduction);
+        }
+        if (req.headers.origin !== new URL(env.dashboardBaseUrl).origin) {
+          return json(res, 403, { error: 'Origem inválida.' }, isProduction);
+        }
+        if (!String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded')) {
+          return json(res, 415, { error: 'Formato de formulário inválido.' }, isProduction);
+        }
+        const form = await readFormBody(req);
+        if (!session.csrf || form.get('csrf') !== session.csrf) {
+          return json(res, 403, { error: 'Validação de segurança inválida.' }, isProduction);
+        }
+        try {
+          const result = await debitStaffBalance(client, {
+            actorId: session.id, userId: form.get('userId'), amount: form.get('amount'),
+            reason: form.get('reason'), confirmation: form.get('confirmation'), requestId: form.get('requestId')
+          });
+          return json(res, 200, { result }, isProduction);
+        } catch (error) {
+          const statusCode = error.code === 'FINANCE_ALREADY_APPLIED' ? 409 : error.statusCode || 400;
+          return json(res, statusCode, { error: error.message, code: error.code }, isProduction);
         }
       }
       if (req.method === 'POST' && url.pathname === '/api/staff/withdrawals') {
@@ -1080,6 +1107,7 @@ function createRequestHandler(client, options = {}) {
         }, csrf: session.csrf || null, permissions: {
           full: access.full,
           registrations: access.canReviewRegistrations,
+          debitBalance: Boolean(access.canDebit),
           intelligence: await commandAccess(client, session)
         } }, isProduction, {
           'Set-Cookie': cookie(SESSION_COOKIE, renewedSession, { maxAge: SESSION_MAX_AGE_SECONDS, secure: secureCookie })

@@ -63,6 +63,17 @@ const applyBalanceTransaction = transaction(({
   return { type, userId, originalUserId, amount, reason, referenceType, referenceId, createdBy, beforeBalance, afterBalance };
 });
 
+function applyManualDebit({ userId, amount, reason, actorId, referenceType, referenceId, allowNegative }) {
+  if (!/^\d{17,20}$/.test(userId)) throw new Error('Informe um ID de membro do Discord válido.');
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Informe um valor de débito maior que zero.');
+  const description = String(reason ?? '').trim();
+  if (!description || description.length > 500) throw new Error('Informe um motivo de até 500 caracteres.');
+  return applyBalanceTransaction({
+    type: 'manual_remove', userId, amount: -amount, reason: description,
+    referenceType, referenceId, createdBy: actorId, allowNegative
+  });
+}
+
 const applyManyTransactions = transaction((items) => {
   backupDatabase('before_finance_transaction');
   return items.map((item) => applyBalanceTransaction(item));
@@ -188,7 +199,6 @@ const refuseWithdraw = transaction(({ requestId, actorId }) => {
 });
 
 const payWithdraw = transaction(({ requestId, actorId }) => {
-  backupDatabase('before_withdraw_payment');
   const request = repo.getWithdrawRequest(requestId);
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (!['requested', 'approved'].includes(request.status)) {
@@ -201,6 +211,7 @@ const payWithdraw = transaction(({ requestId, actorId }) => {
       + 'Recuse este pedido e solicite um novo valor.'
     );
   }
+  backupDatabase('before_withdraw_payment');
   const result = applyBalanceTransaction({
     type: 'withdraw_paid',
     userId: request.user_id,
@@ -277,6 +288,7 @@ function transitionPaymentRequest(request, status, actorId) {
 
 module.exports = {
   applyBalanceTransaction,
+  applyManualDebit,
   applyManyTransactions,
   approveWithdraw,
   approvePaymentRequest,
