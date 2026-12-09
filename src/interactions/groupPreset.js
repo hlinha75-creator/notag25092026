@@ -1,8 +1,7 @@
 const { LabelBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { can } = require('../config/permissions');
 const events = require('../modules/events/events.service');
-const { normalizeSchedule } = require('../modules/events/eventExpress.service');
-const { sizes } = require('../modules/events/groupPreset');
+const { sizes, scheduleFromInput } = require('../modules/events/groupPreset');
 const { safeDeferReply, safeEditReply } = require('../utils/interactions');
 
 function field(id, label, maxLength, style = TextInputStyle.Short) {
@@ -16,7 +15,15 @@ async function handle(interaction) {
   if (action === 'choose' || action === 'weapon' || action === 'leave') {
     const eventId = Number(id);
     if (action === 'choose') {
-      return interaction.reply({ ...events.groupPresetChoices(interaction, eventId), flags: MessageFlags.Ephemeral });
+      const reply = (withEmojis) => interaction.reply({
+        ...events.groupPresetChoices(interaction, eventId, { withEmojis }), flags: MessageFlags.Ephemeral
+      });
+      try {
+        return await reply(true);
+      } catch (error) {
+        if (error.code !== 50035 || !/COMPONENT_INVALID_EMOJI/.test(error.message)) throw error;
+        return reply(false);
+      }
     }
     if (!await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return;
     if (action === 'leave') {
@@ -38,7 +45,8 @@ async function handle(interaction) {
       .addLabelComponents(
         field('title', 'Título', 100),
         field('description', 'Descrição', 1500, TextInputStyle.Paragraph),
-        field('schedule', 'Dia e horário UTC · DD/MM/AAAA HH:mm', 16),
+        field('schedule', 'Hora UTC ou minutos a partir de agora', 5)
+          .setDescription('Ex.: 20:30 (hoje ou amanhã), 15 ou 120 (daqui a esse número de minutos).'),
         field('image', 'Link direto da imagem da build', 1000),
         new LabelBuilder().setLabel('Quantidade de membros').setStringSelectMenuComponent(size)
       ));
@@ -46,10 +54,8 @@ async function handle(interaction) {
   if (action !== 'publish' || owner !== interaction.user.id) return;
   if (!await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return;
   const read = (name) => interaction.fields.getTextInputValue(name).trim();
-  const schedule = /^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})$/.exec(read('schedule'));
-  if (!schedule) throw new Error('Use DD/MM/AAAA HH:mm em UTC.');
   const event = await events.createGroupPreset(interaction, {
-    title: read('title'), description: read('description'), scheduledTime: normalizeSchedule(schedule[1], schedule[2]),
+    title: read('title'), description: read('description'), scheduledTime: scheduleFromInput(read('schedule')),
     image: read('image'), size: interaction.fields.getStringSelectValues('size')[0], requestId: `preset-${id}`
   });
   return safeEditReply(interaction, { content: event.message_id

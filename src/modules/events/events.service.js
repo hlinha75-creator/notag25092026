@@ -352,12 +352,15 @@ function eventEmbed(event, participants = [], options = {}) {
   if (specialVisualMode === groupPreset.mode) {
     const meta = repo.getVisualEventBuildMeta(event.id);
     const start = parseAlbionEventTime(event.scheduled_time);
+    const guild = options.client?.channels?.cache?.get(options.channelId)?.guild
+      || options.client?.guilds?.cache?.get(ids.guildId);
     const lines = groupPreset.groups(repo.listCustomEventSlots(event.id), participants).map((group) => {
       const { slot, occupants } = group;
-      const icon = formatCustomEmoji({ id: slot.emoji_id, name: slot.emoji_name });
       const label = groupPreset.occupancy(group);
       const item = weaponCatalog.findWeapon(slot.build_key);
-      return `${icon || roleEmoji(slot.role)} **${label}**${!icon && item ? ` [ícone](${item.image})` : ''}${occupants.length ? ` — ${occupants.map((id) => `<@${id}>`).join(' ')}` : ''}`;
+      const emoji = presetWeaponEmoji(slot, options.client, guild);
+      const icon = emoji ? `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>` : '⚔️';
+      return `${icon} **${label}**${!emoji && item ? ` [ícone](${item.image})` : ''}${occupants.length ? ` — ${occupants.map((id) => `<@${id}>`).join(' ')}` : ''}`;
     });
     embed.setDescription([
       event.description || '',
@@ -889,17 +892,17 @@ async function createEventFromModal(interaction, fields) {
   });
 }
 
-function createGroupPreset(interaction, { title, description, scheduledTime, image, size, requestId }) {
+async function createGroupPreset(interaction, { title, description, scheduledTime, image, size, requestId }) {
   const imageUrl = URL.canParse(image) ? new URL(image) : null;
   if (!imageUrl || imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password) {
     throw new Error('Informe um link HTTPS direto para a imagem da build.');
   }
   if (!title || !description) throw new Error('Informe título e descrição.');
-  const slots = groupPreset.presetSlots(size, (key, weapon) => {
-    if (emojiRefs.weapon[key]) return emojiRefs.weapon[key];
-    const [catalogEmoji] = sponsoredCtaBuilds.attachAvailableEmojis([weapon], interaction.client, interaction.guild);
-    return { id: catalogEmoji.emojiId, name: catalogEmoji.emojiName };
-  });
+  const appEmojis = interaction.client?.application?.emojis;
+  if (appEmojis?.cache?.size === 0) await appEmojis.fetch?.().catch(() => {});
+  const slots = groupPreset.presetSlots(size, (key, weapon, label) =>
+    presetWeaponEmoji({ build_key: weapon.key, slot_label: label }, interaction.client, interaction.guild, emojiRefs.weapon[key])
+  );
   return createEventFromFields(interaction, {
     title, description, location: '', scheduledTime, requestId, contentType: 'other',
     ...Object.fromEntries(eventRoles.map((role) => [`${role}Slots`, slots.filter((slot) => slot.role === role).length])),
@@ -1905,18 +1908,46 @@ function activeGroupPreset(eventId) {
   return event;
 }
 
-function groupPresetChoices(interaction, eventId) {
+function presetWeaponEmoji(slot, client, guild, legacy) {
+  const weapon = weaponCatalog.findWeapon(slot.build_key);
+  if (!weapon) return null;
+  const { emojiName, normalizeKey } = sponsoredCtaBuilds;
+  const ids = new Set([slot.emoji_id, legacy?.id].filter(Boolean));
+  const names = new Set([emojiName(weapon), slot.slot_label, weapon.name, slot.emoji_name, legacy?.name]
+    .filter(Boolean).map(normalizeKey));
+  const matches = (emoji) => emoji.available !== false && emoji.id && emoji.name;
+  const canUse = (emoji) => {
+    if (!matches(emoji)) return false;
+    const roles = emoji.roles?.cache;
+    return !roles?.size || roles.some(({ id }) => guild.members?.me?.roles?.cache?.has(id));
+  };
+  const appCache = client?.application?.emojis?.cache;
+  const guildCache = guild?.emojis?.cache;
+  const byId = (emoji) => ids.has(emoji.id);
+  const byName = (emoji) => names.has(normalizeKey(emoji.name));
+  return appCache?.find((emoji) => matches(emoji) && byId(emoji))
+    || guildCache?.find((emoji) => canUse(emoji) && byId(emoji))
+    || appCache?.find((emoji) => matches(emoji) && byName(emoji))
+    || guildCache?.find((emoji) => canUse(emoji) && byName(emoji))
+    || null;
+}
+
+function groupPresetChoices(interaction, eventId, { withEmojis = true } = {}) {
   activeGroupPreset(eventId);
   const available = groupPreset.groups(repo.listCustomEventSlots(eventId), repo.listParticipants(eventId))
     .filter(({ occupants, capacity }) => occupants.length < capacity || occupants.includes(interaction.user.id));
   if (!available.length) return { content: 'Todas as armas estão ocupadas.' };
   const menu = new StringSelectMenuBuilder().setCustomId(`group_preset:weapon:${eventId}`)
-    .setPlaceholder('Escolha uma arma').addOptions(available.map((group) => ({
-      label: groupPreset.occupancy(group),
-      value: group.slot.build_key,
-      description: roleConfigs[group.slot.role].label,
-      ...(group.slot.emoji_id ? { emoji: { id: group.slot.emoji_id, name: group.slot.emoji_name } } : {})
-    })));
+    .setPlaceholder('Escolha uma arma').addOptions(available.map((group) => {
+      const { slot } = group;
+      const emoji = withEmojis && presetWeaponEmoji(slot, interaction.client, interaction.guild);
+      return {
+        label: groupPreset.occupancy(group),
+        value: slot.build_key,
+        description: roleConfigs[slot.role].label,
+        ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
+      };
+    }));
   return { content: 'Escolha sua arma para entrar ou trocar de vaga.', components: [new ActionRowBuilder().addComponents(menu)] };
 }
 

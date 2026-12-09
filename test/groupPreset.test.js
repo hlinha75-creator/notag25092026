@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { ModalSubmitFields } = require('discord.js');
+const { Collection, ModalSubmitFields } = require('discord.js');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-group-preset-'));
 process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
@@ -14,6 +14,7 @@ const repo = require('../src/modules/events/events.repository');
 const voiceRepo = require('../src/modules/voice/voice.repository');
 const { upsertSetupPanels } = require('../src/modules/setup/panels');
 const { handleInteraction } = require('../src/interactions/router');
+const { scheduleFromInput } = require('../src/modules/events/groupPreset');
 const db = getDatabase();
 migrate();
 test.after(() => { db.close(); fs.rmSync(directory, { recursive: true, force: true }); });
@@ -33,7 +34,7 @@ const compositions = {
   5: 'ICSXB', 7: 'ICSXBFA', 8: 'ICPSXBFA', 10: 'MICRSEXBFA',
   11: 'MIHCRSEXBFA', 20: 'MIQCCRSEBFAWUUUUUUUU', 21: 'MIQHCCRSEBFAWUUUUUUUU'
 };
-const schedule = '15/01/2099 20:30';
+const schedule = '20:30';
 
 function fakeDiscord() {
   const messages = new Map();
@@ -53,15 +54,20 @@ function fakeDiscord() {
   };
   const guild = {
     ownerId: organizer,
+    emojis: { cache: new Collection() },
     roles: { create: async () => ({ id: 'test-role' }), fetch: async () => null },
     members: { fetch: async () => null },
     channels: { fetch: async () => null }
   };
-  const client = { user: { id: botId }, channels: { fetch: async () => channel } };
+  const client = {
+    user: { id: botId },
+    channels: { fetch: async () => channel },
+    guilds: { cache: new Map([[ids.guildId, guild]]) }
+  };
   return { guild, client, messages, channel };
 }
 
-async function act(fixture, customId, { user = organizer, id = '100000000000000004', fields, values } = {}) {
+async function act(fixture, customId, { user = organizer, id = '100000000000000004', fields, values, failEmoji = false } = {}) {
   const output = {};
   const input = {
     ...fixture, id, guildId, customId, user: { id: user }, member: { id: user, guild: fixture.guild }, fields, values,
@@ -69,7 +75,13 @@ async function act(fixture, customId, { user = organizer, id = '1000000000000000
     isButton: () => !fields && !values,
     isModalSubmit: () => Boolean(fields),
     isStringSelectMenu: () => Boolean(values),
-    reply: async (payload) => { output.payload = payload; },
+    reply: async (payload) => {
+      if (failEmoji && JSON.stringify(payload).includes('"emoji"')) {
+        output.rejectedEmoji = true;
+        throw Object.assign(new Error('COMPONENT_INVALID_EMOJI'), { code: 50035 });
+      }
+      output.payload = payload;
+    },
     deferReply: async () => { input.deferred = true; },
     editReply: async (payload) => { output.payload = payload; },
     showModal: async (modal) => { output.modal = modal.toJSON(); }
@@ -93,6 +105,8 @@ test('painel oferece Teste ao lado de Criar Evento e preserva o menu original', 
   assert.deepEqual(buttons.slice(0, 2).map(({ label }) => label), ['Criar Evento', 'Teste']);
   const { modal } = await act(fixture, buttons[1].custom_id);
   assert.match(modal.components[2].label, /UTC/);
+  assert.match(modal.components[2].description, /hoje ou amanhã/);
+  assert.equal(modal.components[2].component.max_length, 5);
   assert.deepEqual(modal.components[4].component.options.map(({ value }) => Number(value)), [5, 7, 8, 10, 11, 20, 21]);
   const denied = await act(fixture, buttons[1].custom_id, { user: 'guest' });
   assert.match(denied.payload.content, /permissão/);
@@ -101,15 +115,29 @@ test('painel oferece Teste ao lado de Criar Evento e preserva o menu original', 
   assert.equal(existing.modal, undefined);
 });
 
-test('sete composições publicam com ordem, horário, imagem e reserva persistente por confirmação', async () => {
+test('hora UTC escolhe hoje ou amanhã e dois ou três dígitos somam minutos', () => {
+  const now = new Date('2026-12-31T23:53:22Z');
+  assert.equal(scheduleFromInput('23:55', now), '31/12/2026 23:55 UTC');
+  assert.equal(scheduleFromInput('20:30', now), '01/01/2027 20:30 UTC');
+  assert.equal(scheduleFromInput('15', now), '01/01/2027 00:08:22 UTC');
+  assert.equal(scheduleFromInput('120', now), '01/01/2027 01:53:22 UTC');
+  assert.equal(scheduleFromInput('999', now), '01/01/2027 16:32:22 UTC');
+  for (const invalid of ['00', '000', '8', '1500', '24:00', '12:60', '01/01/2027 20:30']) {
+    assert.throws(() => scheduleFromInput(invalid, now), /HH:mm/);
+  }
+});
+
+test('sete composições publicam com ordem, horário, imagem e reserva persistente por confirmação', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-09T19:55:00Z') });
   const fixture = fakeDiscord();
   const hammerEmoji = { name: 'cta_t4_main_hammer', id: '200000000000000099' };
-  const crystalEmoji = { name: 'Martelo', id: '1517096973352702032' };
+  const guildHammerEmoji = { name: 'Martelo_de_uma_mao', id: '200000000000000098' };
+  const guildIncubusEmoji = { name: 'nome_local_diferente', id: '1517096493457342474' };
   for (const [size, expected] of Object.entries(compositions)) {
-    const hasHammerEmoji = size === '11' || size === '21';
-    fixture.client.application = {
-      emojis: { cache: [crystalEmoji, ...(hasHammerEmoji ? [hammerEmoji] : [])] }
-    };
+    const assignedEmoji = size === '11' ? hammerEmoji : size === '21' ? guildHammerEmoji : null;
+    fixture.client.application = { emojis: { cache: size === '11' ? [hammerEmoji] : [] } };
+    fixture.guild.emojis.cache = new Collection(size === '21'
+      ? [[guildHammerEmoji.id, guildHammerEmoji], [guildIncubusEmoji.id, guildIncubusEmoji]] : []);
     const id = `2000000000000000${size}`;
     const { modal } = await act(fixture, 'group_preset:open', { id });
     const publish = () => act(fixture, modal.custom_id, { fields: submit(size) });
@@ -119,7 +147,7 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     assert.equal(fixture.messages.size, before + 1);
     const event = repo.getEventCreationRequest(`preset-${id}`, organizer, guildId);
     assert.equal(event.status, 'created');
-    assert.equal(event.scheduled_time, `${schedule} UTC`);
+    assert.equal(event.scheduled_time, `09/12/2026 ${schedule} UTC`);
     const slots = repo.listCustomEventSlots(event.id);
     assert.equal(slots.length, Number(size));
     assert.deepEqual(slots.map((slot) => slot.build_key), [...expected].map((key) => maps[key]));
@@ -142,13 +170,23 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
       const option = menu.components[0].options.find(({ value }) => value === maps.M);
       assert.equal(option.label, 'Martelo de uma mão · 0/1');
       assert.equal(option.description, 'Tank');
-      if (hasHammerEmoji) {
-        assert.ok(line.includes(`<:${hammerEmoji.name}:${hammerEmoji.id}>`));
-        assert.equal(option.emoji.id, hammerEmoji.id);
+      if (assignedEmoji) {
+        assert.ok(line.includes(`<:${assignedEmoji.name}:${assignedEmoji.id}>`));
+        assert.equal(option.emoji.id, assignedEmoji.id);
       } else {
         assert.match(line, /render\.albiononline\.com\/v1\/item\/T8_MAIN_HAMMER\.png/);
         assert.equal(option.emoji, undefined);
       }
+    }
+    if (size === '21') {
+      assert.match(announcement.fields[0].value, /<:nome_local_diferente:1517096493457342474>/);
+      const choose = `group_preset:choose:${event.id}`;
+      const retry = await act(fixture, choose, { failEmoji: true });
+      assert.equal(retry.rejectedEmoji, true);
+      assert.ok(retry.payload.components[0].toJSON().components[0].options.every(({ emoji }) => !emoji));
+      fixture.guild.emojis.cache.clear();
+      const withoutEmojis = await act(fixture, choose);
+      assert.ok(withoutEmojis.payload.components[0].toJSON().components[0].options.every(({ emoji }) => !emoji));
     }
   }
 });

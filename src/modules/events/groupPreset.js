@@ -38,7 +38,7 @@ function presetSlots(size, emojiFor = () => null) {
     const [value, role, itemId, emojiKey] = weapons[key];
     const weapon = findWeapon(itemId);
     if (!weapon) throw new Error(`Arma ausente do catálogo: ${itemId}`);
-    const emoji = emojiFor(emojiKey, weapon);
+    const emoji = emojiFor(emojiKey, weapon, value);
     return { value, role, index: ++counts[role], buildKey: weapon.key, emojiId: emoji?.id, emojiName: emoji?.name };
   });
 }
@@ -61,4 +61,22 @@ function occupancy({ slot, capacity, occupants }) {
   return `${slot.slot_label} · ${occupants.length}/${capacity}`;
 }
 
-module.exports = { mode, sizes: Object.keys(presets), presetSlots, groups, occupancy };
+function scheduleFromInput(input, now = new Date()) {
+  const text = input.trim();
+  const clock = /^(\d{1,2}):(\d{2})$/.exec(text);
+  const result = new Date(now);
+  if (clock && Number(clock[1]) < 24 && Number(clock[2]) < 60) {
+    result.setUTCHours(Number(clock[1]), Number(clock[2]), 0, 0);
+    if (result <= now) result.setUTCDate(result.getUTCDate() + 1);
+  } else if (/^\d{2,3}$/.test(text) && Number(text) > 0) {
+    result.setUTCMinutes(result.getUTCMinutes() + Number(text));
+  } else {
+    throw new Error('Use HH:mm em UTC (ex.: 20:30) ou dois ou três dígitos para minutos (ex.: 15 ou 120).');
+  }
+  const iso = result.toISOString();
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  const time = result.getUTCSeconds() === 0 ? iso.slice(11, 16) : iso.slice(11, 19);
+  return `${day}/${month}/${year} ${time} UTC`;
+}
+
+module.exports = { mode, sizes: Object.keys(presets), presetSlots, groups, occupancy, scheduleFromInput };
