@@ -13,50 +13,6 @@ function tableExists(name) {
   return Boolean(getDatabase().prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 }
 
-function latestPveRanking(limit = 10) {
-  const db = getDatabase();
-  const dates = db.prepare(`
-    SELECT DISTINCT snapshot_date
-    FROM albion_fame_daily_snapshots
-    ORDER BY snapshot_date DESC
-    LIMIT 8
-  `).all().map((row) => row.snapshot_date).sort();
-
-  if (dates.length >= 2) {
-    const start = dates[0];
-    const end = dates.at(-1);
-    const rows = db.prepare(`
-      WITH first_day AS (
-        SELECT albion_key, pve_fame FROM albion_fame_daily_snapshots WHERE snapshot_date = ?
-      ), last_day AS (
-        SELECT albion_key, albion_name, pve_fame FROM albion_fame_daily_snapshots WHERE snapshot_date = ?
-      )
-      SELECT l.albion_name, MAX(0, l.pve_fame - f.pve_fame) AS amount
-      FROM last_day l
-      JOIN first_day f ON f.albion_key = l.albion_key
-      ORDER BY amount DESC, l.albion_name COLLATE NOCASE
-      LIMIT ?
-    `).all(start, end, limit);
-    return { label: `${start} a ${end}`, source: 'albion_fame_daily_snapshots', rows };
-  }
-
-  const latest = db.prepare(`
-    SELECT import_id, week_key, created_at
-    FROM albion_pve_rankings
-    ORDER BY created_at DESC, import_id DESC
-    LIMIT 1
-  `).get();
-  if (!latest) return { label: 'Sem importação', source: 'albion_pve_rankings', rows: [] };
-  const rows = db.prepare(`
-    SELECT albion_name, amount
-    FROM albion_pve_rankings
-    WHERE import_id = ?
-    ORDER BY rank ASC
-    LIMIT ?
-  `).all(latest.import_id, limit);
-  return { label: latest.week_key, source: 'albion_pve_rankings', rows };
-}
-
 function participationRanking(limit = 10) {
   const rows = getDatabase().prepare(`
     SELECT
@@ -163,63 +119,6 @@ function fameDashboard() {
 
   rows.sort((a, b) => (a.overall_rank || Number.MAX_SAFE_INTEGER) - (b.overall_rank || Number.MAX_SAFE_INTEGER) || a.albion_name.localeCompare(b.albion_name));
   return { imports, rows };
-}
-
-function publicFameRankings(limit = 5) {
-  const db = getDatabase();
-  const categories = [
-    ['pve', 'PvE'],
-    ['pvp', 'PvP'],
-    ['gathering', 'Coleta'],
-    ['crafting', 'Craft']
-  ];
-  const safeLimit = Math.max(1, Math.min(10, Number(limit) || 5));
-
-  return {
-    metric: 'gain_since_previous_import',
-    categories: categories.map(([category, label]) => {
-      const imports = db.prepare(`
-        SELECT id, created_at
-        FROM albion_fame_category_imports
-        WHERE category = ? AND undone_at IS NULL
-        ORDER BY id DESC
-        LIMIT 2
-      `).all(category);
-      const latest = imports[0] || null;
-      const previous = imports[1] || null;
-      const rows = latest && previous
-        ? db.prepare(`
-          SELECT current.albion_name AS name,
-                 current.amount AS current_amount,
-                 previous.amount AS previous_amount,
-                 current.amount - previous.amount AS gain
-          FROM albion_fame_category_rows current
-          JOIN albion_fame_category_rows previous
-            ON previous.import_id = ?
-           AND previous.albion_key = current.albion_key
-          WHERE current.import_id = ?
-            AND current.amount > previous.amount
-          ORDER BY gain DESC, current.amount DESC, current.albion_name COLLATE NOCASE ASC
-          LIMIT ?
-        `).all(previous.id, latest.id, safeLimit).map((row, index) => ({
-          rank: index + 1,
-          name: row.name,
-          amount: Number(row.gain || 0),
-          currentAmount: Number(row.current_amount || 0),
-          previousAmount: Number(row.previous_amount || 0)
-        }))
-        : [];
-
-      return {
-        category,
-        label,
-        updatedAt: latest?.created_at || null,
-        comparisonFrom: previous?.created_at || null,
-        comparisonAvailable: Boolean(latest && previous),
-        rows
-      };
-    })
-  };
 }
 
 function activeCampaign() {
@@ -399,7 +298,6 @@ function getDashboardData() {
       activity: activityByDay()
     },
     rankings: {
-      pve: latestPveRanking(),
       participation: participationRanking(),
       season: seasonDashboard(),
       fame: fameDashboard()
@@ -426,4 +324,4 @@ function getDashboardData() {
   };
 }
 
-module.exports = { fameDashboard, getDashboardData, latestPveRanking, participationRanking, publicFameRankings, seasonDashboard };
+module.exports = { fameDashboard, getDashboardData, participationRanking, seasonDashboard };

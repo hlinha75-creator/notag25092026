@@ -1,5 +1,16 @@
 # Testes de regressão
 
+## Recursos retirados
+
+- `test/retiredFeatures.test.js` confirma que `/give` e `/publicar_rank` saíram do catálogo, que os módulos apagados não voltam ao `src/index.js` e que as rotas de regear, sorteio e ranking público respondem 410 em GET e POST, inclusive na segunda chamada.
+- O mesmo arquivo confirma que `/setup`, `/saldo` e `/registro` continuam registrados.
+- A fila compartilhada do Albion permanece coberta por `test/albionApi.test.js`. O teste que espaçava o ranking PvE junto do killfeed saiu com o publicador.
+
+| Comportamento | Evidência automatizada |
+|---|---|
+| Catálogo sem sorteio e sem ranking PvE, rotas 410 na repetição | `test/retiredFeatures.test.js` |
+| Painéis operacionais ainda registrados | `test/retiredFeatures.test.js` e `test/commandCatalog.test.js` |
+
 ## Eventos V2 · Incremento 4
 
 - `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
@@ -12,7 +23,7 @@
 | Missão apagada no Discord e ID substituído | `test/missions.test.js` |
 | Conteúdo aposentado e gatilho de voz duplicado | `test/retiredContent.test.js` e `test/temporaryVoice.test.js` |
 | Cache e descritores do processo | `test/discordClientOptions.test.js` e `test/resourceMonitor.test.js` |
-| HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
+| HTTP 429 e fila Albion | `test/albionApi.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
 | Identidade de proprietário, rollback e rotinas de startup | `test/reconciliation.test.js` |
 | Retenção sem remoção, três recentes e marcos protegidos, WAL confirmado, recuperação gzip, corrupção, concorrência, limite em bytes, ENOSPC, falha do compressor e ausência de cópias externas sem perda do arquivo nem escrita financeira parcial | `test/backupRetention.test.js` |

@@ -130,7 +130,7 @@ Uso:
 
 ### Recursos Removidos
 
-Tabelas antigas de enquetes, leiloes, OCR e outros modulos historicos podem existir em bancos ja migrados, mas o runtime atual nao usa esses recursos. As tabelas dos jogos e sorteios atuais continuam oficiais.
+Tabelas antigas de ranking, sorteios, regear, enquetes, leiloes, OCR e idle game podem existir em bancos ja migrados. O runtime atual nao grava operacoes novas nesses recursos. As migracoes aplicadas permanecem imutaveis.
 
 ### Albion
 

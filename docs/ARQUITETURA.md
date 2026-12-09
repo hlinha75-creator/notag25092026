@@ -166,4 +166,4 @@ Painel Criar Evento
 
 ## Recursos Desativados
 
-Leiloes, enquetes antigas, FAQ automatica, OCR e modulos historicos desconectados permanecem desativados. O dashboard atual e uma implementacao nova aprovada; jogos e sorteios atuais fazem parte do produto.
+Ranking PvE, sorteios, regear, leiloes, enquetes, FAQ, OCR, idle game, o painel antigo de membro e o anuncio de Sunstrand foram retirados do runtime. Os paineis de evento, registro, saldo e ADM continuam no produto.

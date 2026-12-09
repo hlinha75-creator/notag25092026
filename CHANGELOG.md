@@ -1,5 +1,10 @@
 # Changelog
 
+## Recursos retirados do runtime
+
+- Ranking PvE, sorteios, regear, leilão, enquete, FAQ, OCR, idle game, painel antigo de membro e anúncio da defesa de Sunstrand deixam de ser publicados ou atendidos.
+- Os painéis de evento, registro, saldo e ADM permanecem. Migrações já aplicadas não são reescritas. Rotas antigas respondem 410.
+
 ## Candidata de retenção SQLite
 
 - Compacta e verifica novos snapshots de produção. A retenção planeja arquivamento sem excluir cópias e alerta por quantidade e orçamento de armazenamento.

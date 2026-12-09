@@ -33,7 +33,6 @@ const { safeSend } = require('../utils/discord');
 const accountLinks = require('../modules/accounts/accountLinks.service');
 const lochMarket = require('../modules/community/lochMarket.service');
 const springHideout = require('../modules/community/springHideout.service');
-const giveaways = require('../modules/giveaways/giveaways.service');
 const rosterAutoLink = require('../modules/members/rosterAutoLink.service');
 const { approveRosterMember } = require('../web/staff-registration.service');
 const missions = require('../modules/missions/missions.service');
@@ -49,10 +48,15 @@ const { safeDeferReply, safeEditReply } = require('../utils/interactions');
 const pausedButtonScopes = new Set([
   'auction',
   'albion_weekly',
+  'faq',
+  'giveaway',
+  'idle',
   'member_list',
   'member_panel',
   'member_panel_staff',
-  'poll'
+  'ocr',
+  'poll',
+  'regear'
 ]);
 
 const pausedButtonIds = new Set([
@@ -313,7 +317,6 @@ async function handleButton(interaction) {
     return pausedFeatureReply(interaction);
   }
 
-  if (scope === 'giveaway') return giveaways.handleButton(interaction);
   if (scope === 'mission') return missions.handleButton(interaction);
   if (scope === 'academy') return academy.handleButton(interaction);
   if (scope === 'guild_cleanup' && action === 'start') {

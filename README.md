@@ -103,4 +103,4 @@ No VS Code tambem existe uma configuracao de debug chamada `Iniciar bot`.
 
 ## Estado Atual
 
-O dashboard atual e a implementacao nova aprovada depois da remocao do dashboard antigo. Jogos e sorteios atuais sao parte permanente do produto. Modulos historicos desconectados permanecem desativados ate decisao explicita.
+O dashboard atual e a implementacao nova aprovada depois da remocao do dashboard antigo. Ranking PvE, sorteios, regear, leilao, enquete, FAQ, OCR, idle game, o painel antigo de membro e o anuncio da defesa de Sunstrand foram retirados do runtime. Os paineis de evento, registro, saldo e ADM permanecem.

@@ -121,7 +121,7 @@ const ops = [
 ];
 
 const openQuestions = [
-  'Funcionalidades antigas removidas: dashboard, leiloes, enquetes, FAQ, OCR e jogo de frutas.',
+  'Recursos retirados do runtime: ranking PvE, sorteios, regear, leiloes, enquetes, FAQ, OCR, idle game, painel antigo e anuncio de Sunstrand. Paineis de evento, saldo, registro e ADM permanecem.',
   'Confirmar se existem variaveis secretas alem de .env.example.',
   'Confirmar se o bot tem permissao administrativa completa no Discord.',
   'Definir politica oficial de backup e restore em producao.',
