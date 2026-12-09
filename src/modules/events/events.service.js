@@ -364,10 +364,11 @@ function eventEmbed(event, participants = [], options = {}) {
     });
     embed.setDescription([
       event.description || '',
-      start ? `**Horário:** ${event.scheduled_time} • ${discordTimestamp(start, 'F')}` : event.scheduled_time,
+      start ? `**Horário:** ${event.scheduled_time} • ${discordTimestamp(start, 'F')} • ${discordTimestamp(start, 'R')}` : event.scheduled_time,
       event.status === 'running' && event.voice_channel_id ? `**Voz:** <#${event.voice_channel_id}>` : ''
     ].filter(Boolean).join('\n\n'));
-    embed.setImage(JSON.parse(meta.rules_json).groupImage);
+    const { groupImage } = JSON.parse(meta.rules_json);
+    if (groupImage) embed.setImage(groupImage);
     return embed.addFields(embedLinesFields('Composição', lines, 'Nenhuma vaga.'));
   }
   if (worldBossMeta && (!specialVisualMode || weaponSelectionModes.normalize(specialVisualMode) === 'predefined')) {
@@ -894,7 +895,7 @@ async function createEventFromModal(interaction, fields) {
 
 async function createGroupPreset(interaction, { title, description, scheduledTime, image, size, requestId }) {
   const imageUrl = URL.canParse(image) ? new URL(image) : null;
-  if (!imageUrl || imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password) {
+  if (image && (!imageUrl || imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password)) {
     throw new Error('Informe um link HTTPS direto para a imagem da build.');
   }
   if (!title || !description) throw new Error('Informe título e descrição.');
@@ -915,7 +916,7 @@ async function createGroupPreset(interaction, { title, description, scheduledTim
       buildsChannelId: ids.channels.outpostBuilds,
       slots,
       compositionMode: groupPreset.mode,
-      rulesSnapshot: { groupImage: imageUrl.href }
+      rulesSnapshot: { groupImage: imageUrl?.href ?? null }
     }
   });
 }

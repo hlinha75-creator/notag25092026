@@ -4,9 +4,9 @@ const events = require('../modules/events/events.service');
 const { sizes, scheduleFromInput } = require('../modules/events/groupPreset');
 const { safeDeferReply, safeEditReply } = require('../utils/interactions');
 
-function field(id, label, maxLength, style = TextInputStyle.Short) {
+function field(id, label, maxLength, style = TextInputStyle.Short, required = true) {
   return new LabelBuilder().setLabel(label).setTextInputComponent(
-    new TextInputBuilder().setCustomId(id).setStyle(style).setRequired(true).setMaxLength(maxLength)
+    new TextInputBuilder().setCustomId(id).setStyle(style).setRequired(required).setMaxLength(maxLength)
   );
 }
 
@@ -47,7 +47,7 @@ async function handle(interaction) {
         field('description', 'Descrição', 1500, TextInputStyle.Paragraph),
         field('schedule', 'Hora UTC ou minutos a partir de agora', 5)
           .setDescription('Ex.: 20:30 (hoje ou amanhã), 15 ou 120 (daqui a esse número de minutos).'),
-        field('image', 'Link direto da imagem da build', 1000),
+        field('image', 'Link da imagem da build (opcional)', 1000, TextInputStyle.Short, false),
         new LabelBuilder().setLabel('Quantidade de membros').setStringSelectMenuComponent(size)
       ));
   }

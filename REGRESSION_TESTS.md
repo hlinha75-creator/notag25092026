@@ -81,3 +81,7 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 ## Emojis de arma da composição no Discord
 
 Em `d6581e0`, o teste com os cinco emojis T8 do grupo de 5 reproduziu a exibição de ⚔️ para Incubus. A fixture de Discord começa com o cache vazio e disponibiliza os emojis ao consultar o servidor. A publicação e o seletor devem exibir o ID correto para cada uma das cinco armas. Validação em SQLite temporário com `npm test`, `npm run test:syntax` e `npm run test:repository`.
+
+## Contagem regressiva e imagem opcional no botão Teste
+
+Na candidata df49f50, dois testes de regressão falharam ao verificar o campo opcional e o horário relativo. A fixture em SQLite temporário agora publica o grupo de sete sem link e os demais com imagem, verificando os timestamps absoluto e relativo para o mesmo instante. Validação com npm test, npm run test:syntax e npm run test:repository.

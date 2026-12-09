@@ -90,8 +90,8 @@ async function act(fixture, customId, { user = organizer, id = '1000000000000000
   return output;
 }
 
-function submit(size) {
-  return new ModalSubmitFields(Object.entries({ title: 'Teste da composição', description: 'Preparem a build.', schedule, image })
+function submit(size, groupImage = image) {
+  return new ModalSubmitFields(Object.entries({ title: 'Teste da composição', description: 'Preparem a build.', schedule, image: groupImage })
     .map(([customId, value]) => ({ component: { customId, type: 4, value } }))
     .concat({ component: { customId: 'size', type: 3, values: [String(size)] } }));
 }
@@ -107,6 +107,7 @@ test('painel oferece Teste ao lado de Criar Evento e preserva o menu original', 
   assert.match(modal.components[2].label, /UTC/);
   assert.match(modal.components[2].description, /hoje ou amanhã/);
   assert.equal(modal.components[2].component.max_length, 5);
+  assert.equal(modal.components[3].component.required, false);
   assert.deepEqual(modal.components[4].component.options.map(({ value }) => Number(value)), [5, 7, 8, 10, 11, 20, 21]);
   const denied = await act(fixture, buttons[1].custom_id, { user: 'guest' });
   assert.match(denied.payload.content, /permissão/);
@@ -146,7 +147,7 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     };
     const id = `2000000000000000${size}`;
     const { modal } = await act(fixture, 'group_preset:open', { id });
-    const publish = () => act(fixture, modal.custom_id, { fields: submit(size) });
+    const publish = () => act(fixture, modal.custom_id, { fields: submit(size, size === '7' ? '' : image) });
     const before = fixture.messages.size;
     await Promise.all([publish(), publish()]);
     assert.match((await publish()).payload.content, /publicado/);
@@ -159,7 +160,10 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     assert.deepEqual(slots.map((slot) => slot.build_key), [...expected].map((key) => maps[key]));
     if (size === '5') assert.deepEqual(slots.map((slot) => slot.role), ['tank', 'healer', 'support', 'dps', 'dps']);
     const announcement = fixture.messages.get(event.message_id).payload.embeds[0].toJSON();
-    assert.equal(announcement.image.url, image);
+    assert.equal(announcement.image?.url, size === '7' ? undefined : image);
+    const epoch = Date.parse('2026-12-09T20:30:00Z') / 1000;
+    assert.ok(announcement.description.includes(`<t:${epoch}:F>`));
+    assert.ok(announcement.description.includes(`<t:${epoch}:R>`));
     assert.match(announcement.description, /Preparem a build.*UTC/s);
     if (size === '5') {
       const menu = (await act(fixture, `group_preset:choose:${event.id}`)).payload.components[0].toJSON();
