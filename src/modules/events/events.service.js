@@ -900,6 +900,11 @@ async function createGroupPreset(interaction, { title, description, scheduledTim
   if (!title || !description) throw new Error('Informe título e descrição.');
   const appEmojis = interaction.client?.application?.emojis;
   if (appEmojis?.cache?.size === 0) await appEmojis.fetch?.().catch(() => {});
+  try {
+    await interaction.guild?.emojis?.fetch?.();
+  } catch (error) {
+    console.warn('Falha ao atualizar emojis da composição, usando cache.', error.code || error.name);
+  }
   const slots = groupPreset.presetSlots(size, (key, weapon, label) =>
     presetWeaponEmoji({ build_key: weapon.key, slot_label: label }, interaction.client, interaction.guild, emojiRefs.weapon[key])
   );
@@ -1923,9 +1928,12 @@ function presetWeaponEmoji(slot, client, guild, legacy) {
   };
   const appCache = client?.application?.emojis?.cache;
   const guildCache = guild?.emojis?.cache;
+  const itemName = weaponCatalog.tierItemId(weapon.itemId).toLowerCase();
+  const localItem = guildCache?.find((emoji) => canUse(emoji) && emoji.name.toLowerCase() === itemName);
   const byId = (emoji) => ids.has(emoji.id);
   const byName = (emoji) => names.has(normalizeKey(emoji.name));
-  return appCache?.find((emoji) => matches(emoji) && byId(emoji))
+  return localItem
+    || appCache?.find((emoji) => matches(emoji) && byId(emoji))
     || guildCache?.find((emoji) => canUse(emoji) && byId(emoji))
     || appCache?.find((emoji) => matches(emoji) && byName(emoji))
     || guildCache?.find((emoji) => canUse(emoji) && byName(emoji))

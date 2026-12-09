@@ -77,3 +77,7 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - Publicar pelo site atualiza o mesmo evento no Discord. A edição de informações pelo Discord atualiza o registro lido pelo site. As vagas do rascunho podem ser ajustadas no site. A composição visual publicada continua fixa para preservar inscrições e armas.
 - A proteção de edição usa revisões no SQLite, com checagem antes da escrita. Salvar um novo modelo com nome já existente abre a opção de mudar o nome no Discord e retorna conflito no site. A reserva e a recuperação da publicação continuam na migração 94.
 - Playwright em Edge, com demonstração sintética, verifica prévia automática, fuso, atalhos e larguras de 320, 390, 768 e 1440 px. Em celular, a prévia vem antes dos campos e o botão principal tem 44 px de altura.
+
+## Emojis de arma da composição no Discord
+
+Em `d6581e0`, o teste com os cinco emojis T8 do grupo de 5 reproduziu a exibição de ⚔️ para Incubus. A fixture de Discord começa com o cache vazio e disponibiliza os emojis ao consultar o servidor. A publicação e o seletor devem exibir o ID correto para cada uma das cinco armas. Validação em SQLite temporário com `npm test`, `npm run test:syntax` e `npm run test:repository`.

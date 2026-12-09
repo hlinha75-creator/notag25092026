@@ -130,6 +130,9 @@ test('hora UTC escolhe hoje ou amanhã e dois ou três dígitos somam minutos', 
 test('sete composições publicam com ordem, horário, imagem e reserva persistente por confirmação', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-09T19:55:00Z') });
   const fixture = fakeDiscord();
+  const t8Emojis = [...compositions[5]].map((key, index) => ({
+    name: maps[key].replace('T4_', 'T8_'), id: String(200000000000000100n + BigInt(index))
+  }));
   const hammerEmoji = { name: 'cta_t4_main_hammer', id: '200000000000000099' };
   const guildHammerEmoji = { name: 'Martelo_de_uma_mao', id: '200000000000000098' };
   const guildIncubusEmoji = { name: 'nome_local_diferente', id: '1517096493457342474' };
@@ -138,6 +141,9 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     fixture.client.application = { emojis: { cache: size === '11' ? [hammerEmoji] : [] } };
     fixture.guild.emojis.cache = new Collection(size === '21'
       ? [[guildHammerEmoji.id, guildHammerEmoji], [guildIncubusEmoji.id, guildIncubusEmoji]] : []);
+    fixture.guild.emojis.fetch = async () => {
+      if (size === '5') for (const emoji of t8Emojis) fixture.guild.emojis.cache.set(emoji.id, emoji);
+    };
     const id = `2000000000000000${size}`;
     const { modal } = await act(fixture, 'group_preset:open', { id });
     const publish = () => act(fixture, modal.custom_id, { fields: submit(size) });
@@ -155,6 +161,14 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     const announcement = fixture.messages.get(event.message_id).payload.embeds[0].toJSON();
     assert.equal(announcement.image.url, image);
     assert.match(announcement.description, /Preparem a build.*UTC/s);
+    if (size === '5') {
+      const menu = (await act(fixture, `group_preset:choose:${event.id}`)).payload.components[0].toJSON();
+      for (const [index, emoji] of t8Emojis.entries()) {
+        const line = announcement.fields[0].value.split('\n')[index];
+        assert.ok(line.includes(`<:${emoji.name}:${emoji.id}>`), line);
+        assert.equal(menu.components[0].options[index].emoji.id, emoji.id);
+      }
+    }
     const hammerSlots = slots.filter((slot) => slot.build_key === maps.M);
     const hasHammer = ['10', '11', '20', '21'].includes(size);
     assert.equal(hammerSlots.length, hasHammer ? 1 : 0);
