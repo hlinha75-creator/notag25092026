@@ -84,3 +84,7 @@ Estado do plano em 30/11/2026. A integração, a janela de manutenção, o deplo
 4. Reabra o tráfego somente após confirmar integridade, compatibilidade, identidade do artefato e os smoke tests aplicáveis. Registre o resultado da decisão, o checkpoint restaurado e os hashes. Preserve tanto o backup pré-corte quanto o backup mais recente.
 
 O ensaio anterior em homologação demonstrou a preservação de crédito, débito, saldo, pedido pago e auditoria a partir de um backup no esquema 93. Efeitos externos já enviados ao Discord precisam de verificação operacional. O teste de rollback em cópia, o CI e a homologação são evidências de preparação. O aceite da Fase 6 requer a futura confirmação de versão e comportamento em produção.
+
+## Arquivamento dos snapshots SQLite
+
+Consulte [o dimensionamento e o procedimento do arquivador](docs/BACKUP-ARQUIVAMENTO.md) para configurar destinos, validar cópias e operar os alertas. O arquivador precisa ser habilitado explicitamente e a autorização para produção é separada.
