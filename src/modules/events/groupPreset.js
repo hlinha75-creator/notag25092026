@@ -2,7 +2,7 @@ const { findWeapon } = require('./weaponCatalog');
 
 const mode = 'group_preset';
 const weapons = {
-  hammer: ['Martelo', 'tank', 'T4_2H_HAMMER_CRYSTAL', 'martelo'],
+  hammer: ['Martelo de uma mão', 'tank', 'T4_MAIN_HAMMER'],
   incubus: ['Incubus', 'tank', 'T4_MAIN_MACE_HELL', 'incubus'],
   realm: ['Quebra Reinos', 'tank', 'T4_2H_AXE_AVALON', 'quebra_reinos'],
   heavy: ['Maça Pesada', 'tank', 'T4_2H_MACE'],

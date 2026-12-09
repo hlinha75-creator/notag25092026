@@ -23,7 +23,7 @@ const guildId = '100000000000000002';
 const botId = '100000000000000003';
 const image = 'https://example.com/grupo.png';
 const maps = {
-  M: 'T4_2H_HAMMER_CRYSTAL', I: 'T4_MAIN_MACE_HELL', Q: 'T4_2H_AXE_AVALON', H: 'T4_2H_MACE',
+  M: 'T4_MAIN_HAMMER', I: 'T4_MAIN_MACE_HELL', Q: 'T4_2H_AXE_AVALON', H: 'T4_2H_MACE',
   C: 'T4_2H_HOLYSTAFF_HELL', P: 'T4_2H_NATURESTAFF_HELL', R: 'T4_MAIN_NATURESTAFF_AVALON',
   S: 'T4_MAIN_CURSEDSTAFF_AVALON', E: 'T4_2H_ENIGMATICSTAFF', X: 'T4_2H_ICECRYSTAL_UNDEAD',
   B: 'T4_2H_BOW_KEEPER', F: 'T4_2H_INFERNOSTAFF_MORGANA', A: 'T4_2H_SHAPESHIFTER_AVALON',
@@ -103,7 +103,13 @@ test('painel oferece Teste ao lado de Criar Evento e preserva o menu original', 
 
 test('sete composições publicam com ordem, horário, imagem e reserva persistente por confirmação', async () => {
   const fixture = fakeDiscord();
+  const hammerEmoji = { name: 'cta_t4_main_hammer', id: '200000000000000099' };
+  const crystalEmoji = { name: 'Martelo', id: '1517096973352702032' };
   for (const [size, expected] of Object.entries(compositions)) {
+    const hasHammerEmoji = size === '11' || size === '21';
+    fixture.client.application = {
+      emojis: { cache: [crystalEmoji, ...(hasHammerEmoji ? [hammerEmoji] : [])] }
+    };
     const id = `2000000000000000${size}`;
     const { modal } = await act(fixture, 'group_preset:open', { id });
     const publish = () => act(fixture, modal.custom_id, { fields: submit(size) });
@@ -121,6 +127,29 @@ test('sete composições publicam com ordem, horário, imagem e reserva persiste
     const announcement = fixture.messages.get(event.message_id).payload.embeds[0].toJSON();
     assert.equal(announcement.image.url, image);
     assert.match(announcement.description, /Preparem a build.*UTC/s);
+    const hammerSlots = slots.filter((slot) => slot.build_key === maps.M);
+    const hasHammer = ['10', '11', '20', '21'].includes(size);
+    assert.equal(hammerSlots.length, hasHammer ? 1 : 0);
+    if (hasHammer) {
+      const [hammer] = hammerSlots;
+      assert.equal(hammer.slot_label, 'Martelo de uma mão');
+      assert.equal(hammer.role, 'tank');
+      const line = announcement.fields.flatMap(({ value }) => value.split('\n'))
+        .find((value) => value.includes('Martelo de uma mão'));
+      assert.match(line, /Martelo de uma mão · 0\/1/);
+      assert.doesNotMatch(line, /1517096973352702032|HAMMER_CRYSTAL/);
+      const menu = (await act(fixture, `group_preset:choose:${event.id}`)).payload.components[0].toJSON();
+      const option = menu.components[0].options.find(({ value }) => value === maps.M);
+      assert.equal(option.label, 'Martelo de uma mão · 0/1');
+      assert.equal(option.description, 'Tank');
+      if (hasHammerEmoji) {
+        assert.ok(line.includes(`<:${hammerEmoji.name}:${hammerEmoji.id}>`));
+        assert.equal(option.emoji.id, hammerEmoji.id);
+      } else {
+        assert.match(line, /render\.albiononline\.com\/v1\/item\/T8_MAIN_HAMMER\.png/);
+        assert.equal(option.emoji, undefined);
+      }
+    }
   }
 });
 

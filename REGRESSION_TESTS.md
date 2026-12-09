@@ -5,6 +5,7 @@
 - Na base `0197378`, o painel de criação não apresenta **Teste**. `test/groupPreset.test.js` monta o painel com Discord simulado e verifica os dois botões e a permissão de criação.
 - O teste envia os componentes reais do formulário, publica os sete tamanhos em SQLite temporário e confere ordem, IDs, horário UTC, imagem do grupo e deduplicação concorrente e persistente. Simula também a perda da resposta depois de o Discord aceitar o anúncio.
 - A última de oito vagas de Fura Brumas é disputada por duas inscrições. O teste acompanha a ocupação no anúncio e confirma que uma troca recusada preserva a vaga de origem. Troca, saída antes do início e saída com sessão de voz aberta devolvem a vaga. A saída durante o evento preserva o tempo que o participante já acumulou.
+- Em `2acb840`, a nova verificação de identidade falhou porque o grupo de 10 usava `T4_2H_HAMMER_CRYSTAL`. O teste corrigido valida exatamente um Tank **Martelo de uma mão** (`T4_MAIN_HAMMER`) nos grupos de 10, 11, 20 e 21, com emoji do item quando disponível e link para o ícone do catálogo no anúncio quando o emoji está ausente.
 - Execute `node --test test/groupPreset.test.js`, `npm test`, `npm run test:syntax` e `npm run test:repository`. O teste dirigido passou em Windows, Node 22.22.3, com quatro cenários.
 
 ## Eventos V2 · Incremento 4
