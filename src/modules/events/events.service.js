@@ -8,7 +8,8 @@ const {
   ChannelType,
   EmbedBuilder,
   OverwriteType,
-  PermissionFlagsBits
+  PermissionFlagsBits,
+  StringSelectMenuBuilder
 } = require('discord.js');
 const ids = require('../../config/ids');
 const { transaction } = require('../../database/connection');
@@ -25,6 +26,7 @@ const { eventTypeEmoji, eventTypeLabel, usesVisualComposition } = require('./eve
 const compositionRules = require('./compositionRules');
 const weaponSelectionModes = require('./weaponSelectionModes');
 const weaponCatalog = require('./weaponCatalog');
+const groupPreset = require('./groupPreset');
 const customEventWeaponCatalog = require('./customEventWeaponCatalog.service');
 const sponsoredCtaBuilds = require('./sponsoredCtaBuilds.service');
 const {
@@ -347,6 +349,24 @@ function eventEmbed(event, participants = [], options = {}) {
 
   const worldBossMeta = repo.getWorldBossEventMeta(event.id);
   const specialVisualMode = repo.getVisualEventBuildMeta(event.id)?.composition_mode;
+  if (specialVisualMode === groupPreset.mode) {
+    const meta = repo.getVisualEventBuildMeta(event.id);
+    const start = parseAlbionEventTime(event.scheduled_time);
+    const lines = groupPreset.groups(repo.listCustomEventSlots(event.id), participants).map((group) => {
+      const { slot, occupants } = group;
+      const icon = formatCustomEmoji({ id: slot.emoji_id, name: slot.emoji_name });
+      const label = groupPreset.occupancy(group);
+      const item = weaponCatalog.findWeapon(slot.build_key);
+      return `${icon || roleEmoji(slot.role)} **${label}**${!icon && item ? ` [ícone](${item.image})` : ''}${occupants.length ? ` — ${occupants.map((id) => `<@${id}>`).join(' ')}` : ''}`;
+    });
+    embed.setDescription([
+      event.description || '',
+      start ? `**Horário:** ${event.scheduled_time} • ${discordTimestamp(start, 'F')}` : event.scheduled_time,
+      event.status === 'running' && event.voice_channel_id ? `**Voz:** <#${event.voice_channel_id}>` : ''
+    ].filter(Boolean).join('\n\n'));
+    embed.setImage(JSON.parse(meta.rules_json).groupImage);
+    return embed.addFields(embedLinesFields('Composição', lines, 'Nenhuma vaga.'));
+  }
   if (worldBossMeta && (!specialVisualMode || weaponSelectionModes.normalize(specialVisualMode) === 'predefined')) {
     return embed
       .setTitle(null)
@@ -744,6 +764,21 @@ function eventComponents(event, options = {}) {
 
   const rows = [];
   const specialVisualMode = repo.getVisualEventBuildMeta(event.id)?.composition_mode;
+  if (specialVisualMode === groupPreset.mode) {
+    const running = event.status === 'running';
+    rows.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`group_preset:choose:${event.id}`).setLabel('Escolher arma').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`group_preset:leave:${event.id}`).setLabel('Sair da composição').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`event:spectate:${event.id}:main`).setLabel('Assistir').setStyle(ButtonStyle.Secondary)
+    ));
+    rows.push(new ActionRowBuilder().addComponents(
+      ...(running ? [] : [new ButtonBuilder().setCustomId(`event:edit:${event.id}:main`).setLabel('Editar').setStyle(ButtonStyle.Secondary)]),
+      new ButtonBuilder().setCustomId(`event:${running ? 'finish' : 'start'}:${event.id}:main`)
+        .setLabel(running ? 'Finalizar' : 'Iniciar').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`event:cancel:${event.id}:main`).setLabel('Cancelar').setStyle(ButtonStyle.Danger)
+    ));
+    return filterEventManagementComponents(rows, options.viewerCanManage);
+  }
   const usesSpecialComposition = !specialVisualMode || weaponSelectionModes.normalize(specialVisualMode) === 'predefined';
   const isWorldBoss = Boolean(repo.getWorldBossEventMeta(event.id)) && usesSpecialComposition;
   if (isWorldBoss) {
@@ -851,6 +886,29 @@ async function createEventFromModal(interaction, fields) {
   return createEventFromFields(interaction, {
     creatorId: interaction.user.id,
     ...fields
+  });
+}
+
+function createGroupPreset(interaction, { title, description, scheduledTime, image, size, requestId }) {
+  const imageUrl = URL.canParse(image) ? new URL(image) : null;
+  if (!imageUrl || imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password) {
+    throw new Error('Informe um link HTTPS direto para a imagem da build.');
+  }
+  if (!title || !description) throw new Error('Informe título e descrição.');
+  const slots = groupPreset.presetSlots(size, (key, weapon) => {
+    if (emojiRefs.weapon[key]) return emojiRefs.weapon[key];
+    const [catalogEmoji] = sponsoredCtaBuilds.attachAvailableEmojis([weapon], interaction.client, interaction.guild);
+    return { id: catalogEmoji.emojiId, name: catalogEmoji.emojiName };
+  });
+  return createEventFromFields(interaction, {
+    title, description, location: '', scheduledTime, requestId, contentType: 'other',
+    ...Object.fromEntries(eventRoles.map((role) => [`${role}Slots`, slots.filter((slot) => slot.role === role).length])),
+    visualEvent: {
+      buildsChannelId: ids.channels.outpostBuilds,
+      slots,
+      compositionMode: groupPreset.mode,
+      rulesSnapshot: { groupImage: imageUrl.href }
+    }
   });
 }
 
@@ -1172,7 +1230,23 @@ async function finalizeQuickEventPublication(interaction, event, channel, messag
   return repo.getEvent(event.id);
 }
 
+const groupPresetRefreshes = new Map();
+
 async function refreshEventMessage(client, eventId) {
+  if (repo.getVisualEventBuildMeta(eventId)?.composition_mode !== groupPreset.mode) {
+    return refreshEventPublication(client, eventId);
+  }
+  const previous = groupPresetRefreshes.get(eventId) || Promise.resolve();
+  const refresh = previous.catch(() => {}).then(() => refreshEventPublication(client, eventId));
+  groupPresetRefreshes.set(eventId, refresh);
+  try {
+    return await refresh;
+  } finally {
+    if (groupPresetRefreshes.get(eventId) === refresh) groupPresetRefreshes.delete(eventId);
+  }
+}
+
+async function refreshEventPublication(client, eventId) {
   const event = repo.getEvent(eventId);
   if (!event) return null;
   const participants = repo.listParticipants(eventId);
@@ -1636,6 +1710,9 @@ async function refreshRunningEventMessages(client) {
 async function joinEvent(interaction, eventId, role) {
   const event = repo.getEvent(eventId);
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
+  if (repo.getVisualEventBuildMeta(eventId)?.composition_mode === groupPreset.mode) {
+    throw new Error('Use Escolher arma na publicação do evento.');
+  }
   if (role === 'dps' && isFreeDpsRoaming(event, repo.getCustomEventMeta(eventId))) {
     return joinCustomEventSlot(interaction, eventId, role);
   }
@@ -1759,7 +1836,9 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
   await assertEventAudience(interaction, event);
   const customMeta = repo.getCustomEventMeta(eventId);
-  if (!customMeta && !repo.getVisualEventBuildMeta(eventId)) {
+  const visualMeta = repo.getVisualEventBuildMeta(eventId);
+  if (visualMeta?.composition_mode === groupPreset.mode) throw new Error('Use Escolher arma na publicação do evento.');
+  if (!customMeta && !visualMeta) {
     throw new Error('Esse evento nao possui uma composicao visual configurada.');
   }
   const participants = repo.listParticipants(eventId);
@@ -1795,23 +1874,79 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
     }
     throw error;
   }
+  return finishSlotJoin(interaction, event, previous, slot);
+}
+
+async function finishSlotJoin(interaction, event, previous, slot) {
   await addEventRoleToMember(interaction.guild, event, interaction.user.id).catch(() => {});
-  let voiceResult = null;
-  if (event.status === 'running') voiceResult = await ensureParticipantVoiceSession(interaction, event);
+  const voiceResult = event.status === 'running' ? await ensureParticipantVoiceSession(interaction, event) : null;
   audit.createAuditLog({
     type: previous?.is_spectator ? 'event_spectator_promoted' : 'event_joined',
     actorId: interaction.user.id,
-    targetId: String(eventId),
+    targetId: String(event.id),
     beforeValue: previous ? JSON.stringify({
       role: previous.role,
       slotIndex: previous.custom_slot_index,
       isSpectator: previous.is_spectator
     }) : null,
-    afterValue: JSON.stringify({ role, slotIndex: Number(slotIndex) }),
+    afterValue: JSON.stringify({ role: slot.role, slotIndex: slot.slot_index }),
     metadata: { voiceResult }
   });
-  await refreshEventMessage(interaction.client, eventId);
+  await refreshEventMessage(interaction.client, event.id);
   return slot;
+}
+
+function activeGroupPreset(eventId) {
+  const event = repo.getEvent(eventId);
+  if (!event || !['created', 'running'].includes(event.status)
+    || repo.getVisualEventBuildMeta(eventId)?.composition_mode !== groupPreset.mode) {
+    throw new Error('Esta composição não está aberta.');
+  }
+  return event;
+}
+
+function groupPresetChoices(interaction, eventId) {
+  activeGroupPreset(eventId);
+  const available = groupPreset.groups(repo.listCustomEventSlots(eventId), repo.listParticipants(eventId))
+    .filter(({ occupants, capacity }) => occupants.length < capacity || occupants.includes(interaction.user.id));
+  if (!available.length) return { content: 'Todas as armas estão ocupadas.' };
+  const menu = new StringSelectMenuBuilder().setCustomId(`group_preset:weapon:${eventId}`)
+    .setPlaceholder('Escolha uma arma').addOptions(available.map((group) => ({
+      label: groupPreset.occupancy(group),
+      value: group.slot.build_key,
+      description: roleConfigs[group.slot.role].label,
+      ...(group.slot.emoji_id ? { emoji: { id: group.slot.emoji_id, name: group.slot.emoji_name } } : {})
+    })));
+  return { content: 'Escolha sua arma para entrar ou trocar de vaga.', components: [new ActionRowBuilder().addComponents(menu)] };
+}
+
+async function joinGroupPreset(interaction, eventId, weaponKey) {
+  await assertEventAudience(interaction, activeGroupPreset(eventId));
+  const discordId = interaction.user.id;
+  const { event, previous, slot } = transaction(() => {
+    const event = activeGroupPreset(eventId);
+    const participants = repo.listParticipants(eventId);
+    const previous = participants.find((p) => p.discord_id === discordId);
+    const occupied = new Set(participants.filter((p) => p.discord_id !== discordId && !p.is_paused && !p.is_spectator)
+      .map((p) => `${p.role}:${p.custom_slot_index}`));
+    const available = repo.listCustomEventSlots(eventId).filter((candidate) => candidate.build_key === weaponKey
+      && !occupied.has(`${candidate.role}:${candidate.slot_index}`));
+    const slot = available.find((candidate) => candidate.role === previous?.role && candidate.slot_index === previous.custom_slot_index)
+      || available[0];
+    if (!slot) throw new Error('Essa arma não tem vaga disponível. Escolha outra.');
+    repo.upsertParticipant({ eventId, discordId, role: slot.role, customSlotIndex: slot.slot_index, customWeaponKey: weaponKey });
+    return { event, previous, slot };
+  })();
+  return finishSlotJoin(interaction, event, previous, slot);
+}
+
+async function leaveGroupPreset(interaction, eventId) {
+  const event = activeGroupPreset(eventId);
+  if (event.status === 'running') return pauseParticipation(interaction, eventId);
+  const discordId = interaction.user.id;
+  repo.removeParticipant({ eventId, discordId });
+  await removeEventRoleFromMember(interaction.guild, event, discordId).catch(() => {});
+  await refreshEventMessage(interaction.client, eventId);
 }
 
 function visualWeaponFamilies(eventId, role, client = null, guild = null) {
@@ -2124,6 +2259,9 @@ async function pauseParticipation(interaction, eventId) {
   const now = new Date().toISOString();
   closeParticipantOpenSession(eventId, interaction.user.id, now);
   repo.refreshParticipantSeconds(eventId);
+  if (repo.getVisualEventBuildMeta(eventId)?.composition_mode === groupPreset.mode) {
+    repo.upsertParticipant({ eventId, discordId: interaction.user.id, role: participant.role, isPaused: 1 });
+  }
   const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
   const waiting = await interaction.guild.channels.fetch(ids.channels.waitingVoice).catch(() => null);
   if (member?.voice?.channelId === event.voice_channel_id && waiting) {
@@ -2185,6 +2323,9 @@ function managedParticipantRoleOptions(eventId, discordId) {
 async function reassignManagedParticipant(interaction, { eventId, discordId, role, slotIndex = null, weaponKey = null }) {
   const event = repo.getEvent(eventId);
   if (!event || event.status !== 'running') throw new Error('Evento nao esta em andamento.');
+  if (repo.getVisualEventBuildMeta(eventId)?.composition_mode === groupPreset.mode) {
+    throw new Error('A arma deve ser escolhida pelo participante na publicação.');
+  }
   if (repo.getRaidAvalonEventMeta(eventId) || repo.getWorldBossEventMeta(eventId)) {
     throw new Error('Este tipo de evento usa um gerenciamento proprio de funcoes.');
   }
@@ -3917,6 +4058,10 @@ function closeParticipantOpenSession(eventId, discordId, leftAt) {
 }
 
 module.exports = {
+  createGroupPreset,
+  groupPresetChoices,
+  joinGroupPreset,
+  leaveGroupPreset,
   approveEventPayment,
   addParticipantReview,
   autoJoinRunningEvent,

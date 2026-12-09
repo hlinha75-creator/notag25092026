@@ -1,0 +1,177 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { ModalSubmitFields } = require('discord.js');
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-group-preset-'));
+process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
+const ids = require('../src/config/ids');
+const { getDatabase } = require('../src/database/connection');
+const { migrate } = require('../src/database/migrate');
+const repo = require('../src/modules/events/events.repository');
+const { upsertSetupPanels } = require('../src/modules/setup/panels');
+const { handleInteraction } = require('../src/interactions/router');
+const db = getDatabase();
+migrate();
+test.after(() => { db.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+
+const organizer = '100000000000000001';
+const guildId = '100000000000000002';
+const botId = '100000000000000003';
+const image = 'https://example.com/grupo.png';
+const maps = {
+  M: 'T4_2H_HAMMER_CRYSTAL', I: 'T4_MAIN_MACE_HELL', Q: 'T4_2H_AXE_AVALON', H: 'T4_2H_MACE',
+  C: 'T4_2H_HOLYSTAFF_HELL', P: 'T4_2H_NATURESTAFF_HELL', R: 'T4_MAIN_NATURESTAFF_AVALON',
+  S: 'T4_MAIN_CURSEDSTAFF_AVALON', E: 'T4_2H_ENIGMATICSTAFF', X: 'T4_2H_ICECRYSTAL_UNDEAD',
+  B: 'T4_2H_BOW_KEEPER', F: 'T4_2H_INFERNOSTAFF_MORGANA', A: 'T4_2H_SHAPESHIFTER_AVALON',
+  W: 'T4_2H_REPEATINGCROSSBOW_UNDEAD', U: 'T4_2H_BOW_AVALON'
+};
+const compositions = {
+  5: 'ICSXB', 7: 'ICSXBFA', 8: 'ICPSXBFA', 10: 'MICRSEXBFA',
+  11: 'MIHCRSEXBFA', 20: 'MIQCCRSEBFAWUUUUUUUU', 21: 'MIQHCCRSEBFAWUUUUUUUU'
+};
+const schedule = '15/01/2099 20:30';
+
+function fakeDiscord() {
+  const messages = new Map();
+  const channel = {
+    id: ids.channels.participate,
+    isTextBased: () => true,
+    messages: { fetch: async (query) => typeof query === 'string' ? messages.get(query) : messages },
+    async send(payload) {
+      const message = {
+        id: String(messages.size + 1), payload, author: { id: botId },
+        components: payload.components.map((row) => row.toJSON()),
+        async edit(next) { this.payload = next; return this; }
+      };
+      messages.set(message.id, message);
+      return message;
+    }
+  };
+  const guild = {
+    ownerId: organizer,
+    roles: { create: async () => ({ id: 'test-role' }), fetch: async () => null },
+    members: { fetch: async () => null },
+    channels: { fetch: async () => null }
+  };
+  const client = { user: { id: botId }, channels: { fetch: async () => channel } };
+  return { guild, client, messages, channel };
+}
+
+async function act(fixture, customId, { user = organizer, id = '100000000000000004', fields, values } = {}) {
+  const output = {};
+  const input = {
+    ...fixture, id, guildId, customId, user: { id: user }, member: { id: user, guild: fixture.guild }, fields, values,
+    isChatInputCommand: () => false,
+    isButton: () => !fields && !values,
+    isModalSubmit: () => Boolean(fields),
+    isStringSelectMenu: () => Boolean(values),
+    reply: async (payload) => { output.payload = payload; },
+    deferReply: async () => { input.deferred = true; },
+    editReply: async (payload) => { output.payload = payload; },
+    showModal: async (modal) => { output.modal = modal.toJSON(); }
+  };
+  await handleInteraction(input);
+  return output;
+}
+
+function submit(size) {
+  return new ModalSubmitFields(Object.entries({ title: 'Teste da composição', description: 'Preparem a build.', schedule, image })
+    .map(([customId, value]) => ({ component: { customId, type: 4, value } }))
+    .concat({ component: { customId: 'size', type: 3, values: [String(size)] } }));
+}
+
+test('painel oferece Teste ao lado de Criar Evento e preserva o menu original', async () => {
+  const fixture = fakeDiscord();
+  await upsertSetupPanels({
+    channels: { fetch: async (id) => id === ids.channels.createEvent ? fixture.channel : null }
+  });
+  const buttons = fixture.messages.get('1').components[0].components;
+  assert.deepEqual(buttons.slice(0, 2).map(({ label }) => label), ['Criar Evento', 'Teste']);
+  const { modal } = await act(fixture, buttons[1].custom_id);
+  assert.match(modal.components[2].label, /UTC/);
+  assert.deepEqual(modal.components[4].component.options.map(({ value }) => Number(value)), [5, 7, 8, 10, 11, 20, 21]);
+  const denied = await act(fixture, buttons[1].custom_id, { user: 'guest' });
+  assert.match(denied.payload.content, /permissão/);
+  const existing = await act(fixture, buttons[0].custom_id);
+  assert.ok(existing.payload.components.length);
+  assert.equal(existing.modal, undefined);
+});
+
+test('sete composições publicam com ordem, horário, imagem e reserva persistente por confirmação', async () => {
+  const fixture = fakeDiscord();
+  for (const [size, expected] of Object.entries(compositions)) {
+    const id = `2000000000000000${size}`;
+    const { modal } = await act(fixture, 'group_preset:open', { id });
+    const publish = () => act(fixture, modal.custom_id, { fields: submit(size) });
+    const before = fixture.messages.size;
+    await Promise.all([publish(), publish()]);
+    assert.match((await publish()).payload.content, /publicado/);
+    assert.equal(fixture.messages.size, before + 1);
+    const event = repo.getEventCreationRequest(`preset-${id}`, organizer, guildId);
+    assert.equal(event.status, 'created');
+    assert.equal(event.scheduled_time, `${schedule} UTC`);
+    const slots = repo.listCustomEventSlots(event.id);
+    assert.equal(slots.length, Number(size));
+    assert.deepEqual(slots.map((slot) => slot.build_key), [...expected].map((key) => maps[key]));
+    if (size === '5') assert.deepEqual(slots.map((slot) => slot.role), ['tank', 'healer', 'support', 'dps', 'dps']);
+    const announcement = fixture.messages.get(event.message_id).payload.embeds[0].toJSON();
+    assert.equal(announcement.image.url, image);
+    assert.match(announcement.description, /Preparem a build.*UTC/s);
+  }
+});
+
+test('confirmação recupera o anúncio se o Discord aceitar o envio e a resposta se perder', async (t) => {
+  const fixture = fakeDiscord();
+  const send = fixture.channel.send.bind(fixture.channel);
+  fixture.channel.send = async (payload) => {
+    await send(payload);
+    throw new Error('Resposta simulada perdida');
+  };
+  const logged = t.mock.method(console, 'error', () => {});
+  const { modal } = await act(fixture, 'group_preset:open', { id: '400000000000000005' });
+  const publish = () => act(fixture, modal.custom_id, { fields: submit(5) });
+  assert.match((await publish()).payload.content, /publicado/);
+  assert.match((await publish()).payload.content, /publicado/);
+  assert.equal(fixture.messages.size, 1);
+  assert.equal(logged.mock.callCount(), 1);
+});
+
+test('arma esgotada mantém a vaga de origem, disputa é única, troca e saída liberam as vagas', async () => {
+  const fixture = fakeDiscord();
+  const { modal } = await act(fixture, 'group_preset:open', { id: '300000000000000021' });
+  await act(fixture, modal.custom_id, { fields: submit(21) });
+  const event = repo.getEventCreationRequest('preset-300000000000000021', organizer, guildId);
+  const select = (user, weapon) => act(fixture, `group_preset:weapon:${event.id}`, { user, values: [weapon] });
+  for (let i = 0; i < 7; i++) await select(`regular-${i}`, maps.U);
+  await select('first', maps.B);
+  await select('second', maps.A);
+  const outcomes = await Promise.all(['first', 'second'].map((user) => select(user, maps.U)));
+  assert.equal(outcomes.filter(({ payload }) => /Vaga reservada/.test(payload.content)).length, 1);
+  const loser = /Vaga reservada/.test(outcomes[0].payload.content) ? 'second' : 'first';
+  const winner = loser === 'first' ? 'second' : 'first';
+  assert.equal(repo.getParticipant({ eventId: event.id, discordId: loser }).custom_weapon_key, loser === 'first' ? maps.B : maps.A);
+  const announce = () => fixture.messages.get(event.message_id).payload.embeds[0].toJSON().fields.map(({ value }) => value).join('\n');
+  assert.match(announce(), /Fura Brumas · 8\/8/);
+  const menu = (await act(fixture, `group_preset:choose:${event.id}`, { user: loser })).payload.components[0].toJSON();
+  assert.equal(menu.components[0].options.some(({ value }) => value === maps.U), false);
+  await act(fixture, `group_preset:leave:${event.id}`, { user: winner });
+  assert.match(announce(), /Fura Brumas · 7\/8/);
+  await select(loser, maps.U);
+  assert.match(announce(), /Fura Brumas · 8\/8/);
+  assert.match(announce(), loser === 'first' ? /Badon · 0\/1/ : /Águia · 0\/1/);
+
+  const startedAt = new Date(Date.now() - 60000).toISOString();
+  repo.updateEvent(event.id, { status: 'running', started_at: startedAt, voice_channel_id: 'voice-fixture' });
+  db.prepare('UPDATE event_participants SET joined_at = ? WHERE event_id = ? AND discord_id = ?').run(startedAt, event.id, loser);
+  repo.startVoiceSession({ eventId: event.id, discordId: loser, joinedAt: startedAt });
+  await act(fixture, `group_preset:leave:${event.id}`, { user: loser });
+  const paused = repo.getParticipant({ eventId: event.id, discordId: loser });
+  assert.equal(paused.is_paused, 1);
+  assert.equal(paused.custom_slot_index, null);
+  assert.ok(paused.calculated_seconds >= 60);
+  assert.equal(repo.getOpenVoiceSession({ eventId: event.id, discordId: loser }), undefined);
+  assert.match(announce(), /Fura Brumas · 7\/8/);
+});

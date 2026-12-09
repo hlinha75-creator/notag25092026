@@ -5,6 +5,7 @@ const { handleSelect, openAdvancedEventType } = require('./selects');
 const quickEvent = require('./quickEvent');
 const eventModels = require('./eventModels');
 const eventSeries = require('./eventSeries');
+const groupPreset = require('./groupPreset');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const missions = require('../modules/missions/missions.service');
@@ -17,6 +18,7 @@ const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interacti
 async function handleInteraction(interaction) {
   try {
     if (interaction.isChatInputCommand()) return await handleCommand(interaction);
+    if (interaction.customId?.startsWith('group_preset:')) return await groupPreset.handle(interaction);
     if (interaction.customId?.startsWith('event_fast:')) {
       return await quickEvent.handle(interaction, openAdvancedEventType);
     }
