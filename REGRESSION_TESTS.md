@@ -6,6 +6,12 @@
 - `test/guildTaxNotice.test.js` usa SQLite isolado e Discord simulado para verificar autorização, publicação única, confirmação de leitura, persistência após recarregar o módulo, substituição do lembrete e pausa.
 - Em Windows com Node 22.22.3, `npm ci --engine-strict` e `npm test` concluíram com 194 testes aprovados.
 
+### Detalhamento da arrecadação
+
+- Na base anterior, `node --test test/eventTaxCommand.test.js` falhou ao tentar acessar o botão ausente na resposta do comando. No candidato, passou com SQLite temporário e interações simuladas.
+- O teste confere total e janela idênticos, rateio em prata inteira, agrupamento de contas vinculadas, exclusão de espectadores, taxa sem atribuição, escape de nomes no HTML, acesso privado e recusa de um relatório cujo total mudou.
+- A suíte Windows (Node 22.22.3) passou com 194 testes. `npm run test:syntax` e `npm run test:repository` passaram.
+
 ## Eventos V2 · Incremento 4
 
 - `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.
