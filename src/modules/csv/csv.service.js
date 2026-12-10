@@ -1,7 +1,6 @@
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder } = require('discord.js');
 const ids = require('../../config/ids');
-const { backupDatabase } = require('../../database/backup');
 const { transaction } = require('../../database/connection');
 const { formatSilver, parseSilver } = require('../../utils/silver');
 const { parseCsv, toCsv } = require('../../utils/csv');
@@ -816,7 +815,6 @@ function takeImportPreview(id) {
 
 const applyBalanceImport = transaction(({ preview, previewId, actorId }) => {
   if (!previewId) throw new Error('Informe a referencia da previa de importacao.');
-  backupDatabase('before_csv_import');
   const transactions = [];
   for (const change of preview.changes) {
     if (financeRepo.getBalance(change.userId) !== change.before) {

@@ -2,7 +2,6 @@ const { createExpiringStore } = require('../../runtime/expiringStore');
 const { AttachmentBuilder, ChannelType } = require('discord.js');
 const ids = require('../../config/ids');
 const { transaction } = require('../../database/connection');
-const { backupDatabase } = require('../../database/backup');
 const { htmlReportAttachment } = require('../../utils/htmlReport');
 const audit = require('../audit/audit.repository');
 
@@ -960,7 +959,6 @@ async function applyAlbionSyncPreview({ guild, previewId, actorId }) {
   if (!preview) throw new Error('Previa expirada ou ja usada. Rode /sincronizar_albion novamente.');
   if (preview.actorId !== actorId) throw new Error('Somente quem criou a previa pode confirmar.');
 
-  backupDatabase('before_albion_sync');
   const syncResults = [];
   for (const row of preview.syncRows) {
     try {

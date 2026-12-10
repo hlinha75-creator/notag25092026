@@ -8,7 +8,7 @@ const { fork } = require('node:child_process');
 const Database = require('better-sqlite3');
 
 const nativeSignal = process.platform !== 'win32';
-test(`Reinicia com ${nativeSignal ? 'SIGTERM real' : 'handler SIGTERM simulado'}, preserva dados e cria backup recuperável`, {
+test(`Reinicia com ${nativeSignal ? 'SIGTERM real' : 'handler SIGTERM simulado'}, preserva dados e cria snapshot só antes de migrar`, {
   timeout: 20000
 }, async t => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-linux-'));
@@ -43,6 +43,12 @@ test(`Reinicia com ${nativeSignal ? 'SIGTERM real' : 'handler SIGTERM simulado'}
     child = null;
   }
   await cycle();
+  const backups = path.join(folder, 'backups');
+  const snapshots = fs.readdirSync(backups);
+  assert.equal(snapshots.length, 1);
+  assert.match(snapshots[0], /-before_migration\.sqlite$/);
+  const snapshotPath = path.join(backups, snapshots[0]);
+  const snapshotBytes = fs.readFileSync(snapshotPath);
   const db = new Database(target);
   db.exec('CREATE TABLE restart_fixture (value TEXT); INSERT INTO restart_fixture VALUES (\'persistiu\')');
   db.close();
@@ -54,14 +60,13 @@ test(`Reinicia com ${nativeSignal ? 'SIGTERM real' : 'handler SIGTERM simulado'}
   } finally {
     reopened.close();
   }
-  const backups = path.join(folder, 'backups');
-  const snapshots = fs.readdirSync(backups).filter(name => name.endsWith('-startup.sqlite')).sort();
-  assert.equal(snapshots.length, 2);
+  assert.deepEqual(fs.readdirSync(backups), snapshots);
+  assert.deepEqual(fs.readFileSync(snapshotPath), snapshotBytes);
   const recovery = path.join(folder, 'recovered.sqlite');
-  fs.copyFileSync(path.join(backups, snapshots.at(-1)), recovery);
+  fs.copyFileSync(snapshotPath, recovery);
   const restored = new Database(recovery, { readonly: true, fileMustExist: true });
   try {
-    assert.equal(restored.prepare('SELECT value FROM restart_fixture').pluck().get(), 'persistiu');
+    assert.equal(restored.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get(), 0);
     assert.equal(restored.pragma('integrity_check', { simple: true }), 'ok');
     assert.deepEqual(restored.pragma('foreign_key_check'), []);
   } finally {

@@ -3,7 +3,6 @@ const { normalizeAlbionKey } = require('./albionKey');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const crypto = require('node:crypto');
 const { getDatabase, transaction } = require('../../database/connection');
-const { backupDatabase } = require('../../database/backup');
 const audit = require('../audit/audit.repository');
 
 const previews = createExpiringStore();
@@ -284,7 +283,7 @@ function previewOperationalData(text, { kind, sourceName = null, actorId = null 
   };
 }
 
-const applyTransaction = transaction((preview) => {
+const applyOperationalPreview = transaction((preview) => {
   if (preview.type !== 'albion_operational' || !KINDS.has(preview.kind)) throw new Error('Prévia inválida.');
   if (preview.errors.length) throw new Error('Corrija os erros antes de confirmar.');
   if (preview.previousImport) throw new Error('Este mesmo arquivo já foi importado.');
@@ -342,11 +341,6 @@ const applyTransaction = transaction((preview) => {
   });
   return { importId, kind: preview.kind, kindLabel: preview.kindLabel, insertedRows, summary: preview.summary };
 });
-
-function applyOperationalPreview(preview) {
-  backupDatabase(`before_albion_${preview.kind}_import`);
-  return applyTransaction(preview);
-}
 
 function savePreview(preview) {
   const id = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;

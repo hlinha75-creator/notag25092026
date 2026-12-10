@@ -123,9 +123,29 @@ test('backup do dono é privado, traz tabelas completas e restaura o SQLite envi
   assert.equal(dm.flatMap((payload) => payload.files ?? []).length, 16);
 });
 
-test('aprova pagamento com estoque cheio e credita a conta principal vinculada', () => {
+function simulatePaymentClient() {
+  const fetchedChannels = [];
+  const member = { id: 'owner', guild };
+  const client = {
+    guilds: { fetch: async () => ({ ...guild, members: { fetch: async () => member } }) },
+    channels: {
+      async fetch(id) {
+        fetchedChannels.push(id);
+        return { id, isTextBased: () => true, send: async () => ({ id: 'fixture' }) };
+      }
+    },
+    users: { fetch: async () => ({ send: async () => {} }) }
+  };
+  return { client, member, fetchedChannels };
+}
+
+test('painel aprova pagamento com estoque cheio e credita a conta principal sem enviar CSV do evento', async () => {
   assert.throws(() => require('../src/database/backupRetention').requireBackupCapacity(backupDirectory, 1), { code: 'BACKUP_BUDGET_EXCEEDED' });
-  events.approveEventPayment({ eventId: payableEvent, actorId: 'owner' });
+  const { approveStaffEventPayment } = require('../src/web/staff-events.service');
+  const { client, fetchedChannels } = simulatePaymentClient();
+  const result = await approveStaffEventPayment(client, { eventId: payableEvent, actorId: 'owner' });
+  assert.equal(result.transactions, 1);
+  assert.ok(!fetchedChannels.includes(ids.channels.archive));
   assert.equal(db.prepare('SELECT status FROM events WHERE id=?').pluck().get(payableEvent), 'approved');
   assert.equal(db.prepare('SELECT status FROM event_reviews WHERE event_id=?').pluck().get(payableEvent), 'approved');
   const paid = db.prepare("SELECT user_id, amount FROM balance_transactions WHERE reference_type='event' AND reference_id=?").all(String(payableEvent));
@@ -133,9 +153,18 @@ test('aprova pagamento com estoque cheio e credita a conta principal vinculada',
   assert.deepEqual(fs.readdirSync(backupDirectory).sort(), stock);
 });
 
-test('recusa nova aprovação e reversão de estado não contorna a idempotência do ledger', () => {
+test('Discord aprova sem CSV do evento e a nova aprovação é recusada pelo ledger', async () => {
+  const { handleButton } = require('../src/interactions/buttons');
+  const { client, member, fetchedChannels } = simulatePaymentClient();
+  const replies = [];
+  await handleButton({
+    customId: `event:approve:${duplicateEvent}`, client, guild, member, user: { id: member.id },
+    message: { edit: async () => {} }, deferReply: async () => {}, editReply: async (reply) => replies.push(reply)
+  });
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].content, /Pagamento aprovado/);
+  assert.ok(!fetchedChannels.includes(ids.channels.archive));
   const approve = () => events.approveEventPayment({ eventId: duplicateEvent, actorId: 'owner' });
-  approve();
   assert.throws(approve, /pendente/);
   db.prepare("UPDATE events SET status='pending_payment' WHERE id=?").run(duplicateEvent);
   assert.throws(approve, { code: 'FINANCE_ALREADY_APPLIED' });

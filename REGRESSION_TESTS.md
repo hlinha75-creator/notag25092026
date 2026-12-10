@@ -1,5 +1,14 @@
 # Testes de regressão
 
+## Backups automáticos em produção
+
+- `test/linuxLifecycle.test.js` verifica o snapshot recuperável anterior às migrações, a preservação de dados em um reinício normal e a ausência de novos snapshots nesse reinício.
+- `test/backupRetention.test.js` simula cota cheia, falha de compressão e disco sem espaço. O snapshot pendente bloqueia a migração com segurança. Com o esquema atualizado e a cota cheia, lançamentos em lote, saques e pedidos de pagamento são confirmados uma vez, com os arquivos anteriores intactos.
+- `test/balanceBackup.test.js` comprova a janela de 24 horas, o reenvio depois de falha, a deduplicação entre processos e a preservação do histórico de CSVs por evento.
+- `test/ownerBackup.test.js` confirma pagamentos pelo painel e pelo botão do Discord sem enviar CSV do evento, além de verificar a exportação manual por DM.
+- No commit `9272f59`, os novos ensaios detectaram duas falhas: o lote financeiro era bloqueado pela cota e o primeiro boot criava dois snapshots.
+- Windows com Node 22.22.3: `npm test` com 198 testes aprovados, incluindo `node --test test/ownerBackup.test.js` após a inclusão dos dois pontos de entrada. `npm run test:syntax` e `npm run test:repository` aprovados.
+
 ## Backup manual e pagamento de eventos
 
 - `node --test test/ownerBackup.test.js` usa SQLite temporário e Discord simulado. Na base anterior, o comando não existia e os testes financeiros falhavam com `BACKUP_BUDGET_EXCEEDED`.
@@ -28,11 +37,11 @@
 | HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
 | Identidade de proprietário, rollback e rotinas de startup | `test/reconciliation.test.js` |
-| Retenção sem remoção, três recentes e marcos protegidos, WAL confirmado, recuperação gzip, corrupção, concorrência, limite em bytes, ENOSPC, falha do compressor e ausência de cópias externas sem perda do arquivo nem escrita financeira parcial | `test/backupRetention.test.js` |
+| Retenção sem remoção, WAL confirmado, recuperação gzip, concorrência, limite em bytes e falhas de snapshot antes de migrações | `test/backupRetention.test.js` |
 | Voz de convidado, horário com segundos e Looter na composição CTA | `test/reconciliation.test.js` |
 | OAuth da tesouraria, salvamento de configurações e migração de regras | `test/webDashboard.test.js`, `test/eventSavedConfigurations.test.js` e `test/mandatoryRulesMigration.test.js` |
 | Startup, SIGTERM real no Linux e chamada do handler por IPC no Windows, com Discord simulado | `test/linuxLifecycle.test.js` |
-| Backup de startup recuperável com a alteração do ciclo anterior e integridade SQLite | `test/linuxLifecycle.test.js` |
+| Snapshot pré-migração recuperável, com integridade SQLite e persistência após reinício | `test/linuxLifecycle.test.js` |
 | Backup diário simultâneo, retry e deduplicação após reabrir o SQLite em outro processo | `test/balanceBackup.test.js` |
 | Caminho de SQLite preservado com o aplicativo empacotado em subdiretório | `test/databasePath.test.js` |
 | ZIP Discloud, manifesto, bootstrap e instalação estrita no runtime fixado | Job `Verificar pacote Discloud` |
