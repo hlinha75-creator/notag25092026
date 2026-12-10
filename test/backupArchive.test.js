@@ -276,7 +276,7 @@ test('exportação criptografa os bytes e uma origem que não abre como SQLite p
   assert.deepEqual(Buffer.concat([decipher.update(encrypted), decipher.final()]), blob);
   const reports = [];
   await assert.rejects(runArchive(config, {
-    status: async () => ({ ...archiveStatus(folder), warning: true, freeBytes: 0 }),
+    status: async () => ({ ...archiveStatus(folder), warning: true, freeBytes: 0, nextCandidate: names[0] }),
     inspect: name => inspectSnapshot(folder, name),
     download: async (item, target) => fs.copyFileSync(path.join(folder, item.name), target),
     prune: () => assert.fail('Banco inválido não pode ser retirado.'),
@@ -287,7 +287,8 @@ test('exportação criptografa os bytes e uma origem que não abre como SQLite p
 });
 
 test('seleção minimiza o número de retiradas e prefere o menor arquivo suficiente', () => {
-  const folder = fs.mkdtempSync(path.join(root, 'minimum-'));
+  const folder = path.join(fs.mkdtempSync(path.join(root, 'minimum-')), 'backups');
+  fs.mkdirSync(folder);
   const names = Array.from({ length: 6 }, (_, i) => 'notag-2026-01-0' + (i + 1) + 'T00-00-00-000Z-startup.sqlite.gz');
   function size(name, bytes) {
     const file = path.join(folder, name);
