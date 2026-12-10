@@ -189,15 +189,15 @@ async function archiveSnapshot(config, transport, cipher, resolveDestinations, i
 async function runArchive(config, transport, cipher, resolveDestinations = () => openDestinations(config)) {
   let status = await transport.status();
   const removed = [];
+  if (!status.warning) {
+    await transport.report('healthy');
+    return { status, removed };
+  }
   try {
     resolveDestinations();
   } catch (error) {
     await transport.report('unavailable');
     throw error;
-  }
-  if (!status.warning) {
-    await transport.report('healthy');
-    return { status, removed };
   }
   try {
     while (status.nextCandidate) {

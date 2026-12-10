@@ -300,6 +300,9 @@ test('seleção minimiza o número de retiradas e prefere o menor arquivo sufici
   let status = archiveStatus(folder);
   assert.equal(status.targetBytes - status.freeBytes, 10_000_000);
   assert.equal(status.nextCandidate, names[2]);
+  assert.equal(status.warning, false);
+  writeWorkerStatus(path.dirname(folder), { at: Date.now(), state: 'verification_failed' });
+  assert.equal(archiveStatus(folder).warning, true);
   size('padding', 85_000_000);
   status = archiveStatus(folder);
   assert.equal(status.targetBytes - status.freeBytes, 20_000_000);

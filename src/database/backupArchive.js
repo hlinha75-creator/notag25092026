@@ -36,10 +36,12 @@ function archiveStatus(dir) {
     .reverse();
   const reserve = reserveSnapshots();
   const targetBytes = Math.min(plan.maxBytes, estimatedBytes * reserve);
+  const recovering = ['unavailable', 'verification_failed'].includes(readWorkerStatus(path.dirname(dir))?.state);
   return {
     usedBytes: plan.bytes, maxBytes: plan.maxBytes, freeBytes, estimatedBytes,
     paymentsFit: Math.floor(freeBytes / estimatedBytes),
-    warning: freeBytes <= estimatedBytes * Math.min(ALERT_SNAPSHOTS, reserve - 1),
+    warning: freeBytes <= estimatedBytes * Math.min(ALERT_SNAPSHOTS, reserve - 1)
+      || (recovering && freeBytes < targetBytes),
     targetBytes, nextCandidate: nextSnapshot(eligible, targetBytes - freeBytes),
     candidates: eligible.map(file => file.name)
   };
