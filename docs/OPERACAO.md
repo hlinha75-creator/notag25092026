@@ -108,6 +108,16 @@ Isso recria/atualiza paineis fixos nos canais configurados em `src/config/ids.js
 
 O projeto tem backup automatico no startup e antes de migrations pendentes.
 
+A aprovação de pagamentos de eventos usa a transação do ledger e não cria mais um snapshot SQLite antes do rateio. O CSV de saldos após o evento permanece ativo no Discord.
+
+Rotinas preservadas para decisão do dono:
+
+- **SQLite:** na inicialização e antes de migrações. Também antes de ajustes manuais de saldo, pagamento de saque, aprovação de pedido de pagamento, doação de saldo da campanha, sincronização ou importação de dados do Albion e importação de CSV. Scripts operacionais criam cópias antes de uma restauração ou de operações de importação e encerramento de campanha.
+- **CSV de saldos no Discord:** depois do pagamento de um evento (Discord ou painel) e diariamente, com carência de 24 horas.
+- **Arquivador automático:** ativação suspensa. O PR #14 segue separado, sem agendamento nesta alteração.
+
+O comando `!backup` entrega CSV e HTML por DM ao dono da guilda. `!backup completo` acrescenta um SQLite verificado da mesma leitura. Ambos preservam o estoque existente.
+
 Tambem existe backup manual:
 
 ```bash

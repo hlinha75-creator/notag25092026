@@ -1,5 +1,12 @@
 # Testes de regressão
 
+## Backup manual e pagamento de eventos
+
+- `node --test test/ownerBackup.test.js` usa SQLite temporário e Discord simulado. Na base anterior, o comando não existia e os testes financeiros falhavam com `BACKUP_BUDGET_EXCEEDED`.
+- O primeiro teste confere saldos, lançamentos, eventos e participantes em CSV/HTML, inclusive saldo zero e contas vinculadas. Valida a ausência de publicação em canal, recusa para outro ID, reconstituição do SQLite entregue em partes, SHA-256, integridade e nova solicitação após falha de DM.
+- Os demais testes simulam o orçamento cheio, conferem a aprovação com crédito na conta principal vinculada e verificam que uma segunda aprovação ou tentativa com estado reaberto não acrescenta lançamento.
+- Windows com Node 22.22.3: `npm ci --engine-strict`, 197 testes da suíte, verificação de sintaxe e higiene do repositório aprovados.
+
 ## Aviso de CTA e arrecadação
 
 - `test/eventTaxCommand.test.js` verifica a janela de 168 horas, a exclusão de eventos pendentes, antigos ou futuros, e o total sem arredondamento.
