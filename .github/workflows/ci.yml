@@ -71,7 +71,7 @@ jobs:
           git archive --format=tar.gz -o "$RUNNER_TEMP/hml-tests.tar.gz" HEAD test scripts docs/COMANDOS.md
           (cd "$RUNNER_TEMP" && sha256sum hml-tests.tar.gz > hml-tests.tar.gz.sha256)
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/finance-incidentes-8dez')
         with:
           name: notag-${{ github.sha }}
           path: |

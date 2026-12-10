@@ -4,6 +4,7 @@ const env = require('../config/env');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const customEventWizard = require('../modules/events/customEventWizard.service');
+const dpsWeapons = require('../modules/events/dpsWeaponPool');
 const weaponSelectionModes = require('../modules/events/weaponSelectionModes');
 const eventTemplateComponents = require('../modules/events/eventTemplates.components');
 const customEventWizardComponents = require('../modules/events/customEventWizard.components');
@@ -371,7 +372,7 @@ async function handleModal(interaction) {
         new StringSelectMenuBuilder()
           .setCustomId(`custom_event_policy:select:${draft.id}`)
           .setPlaceholder('Escolha a regra das armas de DPS')
-          .addOptions(require('../modules/events/dpsWeaponPool').policyOptions())
+          .addOptions(dpsWeapons.policyOptions())
       )],
       flags: MessageFlags.Ephemeral
     });
@@ -386,7 +387,9 @@ async function handleModal(interaction) {
       lootRules: fieldOrDefault(interaction, 'lootRules', ''),
       consumables: fieldOrDefault(interaction, 'consumables', ''),
       mount: fieldOrDefault(interaction, 'mount', ''),
-      dpsPoolText: currentDraft.dpsPolicy === 'free' ? null : fieldOrDefault(interaction, 'dpsPool', '')
+      dpsPoolText: dpsWeapons.requiresDpsPoolInput(currentDraft.composition.dps, currentDraft.dpsPolicy)
+        ? fieldOrDefault(interaction, 'dpsPool', '')
+        : null
     });
     const acknowledged = await deferCustomWizardMessage(interaction);
     if (!acknowledged) return null;
@@ -855,14 +858,13 @@ async function handleModal(interaction) {
     const confirmation = interaction.fields.getTextInputValue('confirmation').trim();
     let applied;
     try {
-      applied = finance.applyBalanceTransaction({
-        type: 'manual_remove',
+      applied = finance.applyManualDebit({
         userId: targetId,
-        amount: -amount,
+        amount,
         reason,
         referenceType: 'admin_panel',
         referenceId: interaction.id,
-        createdBy: interaction.user.id,
+        actorId: interaction.user.id,
         allowNegative: confirmation === 'CONFIRMAR'
       });
     } catch (error) {
@@ -871,7 +873,7 @@ async function handleModal(interaction) {
     }
     await finance.notifyBalanceTransactions({
       client: interaction.client,
-      transactions: [{ userId: targetId, amount: -amount, reason, afterBalance: applied.afterBalance }]
+      transactions: [applied]
     });
     await safeSend(interaction.client, ids.channels.bankLogs, {
       content: `Saldo retirado de <@${targetId}>: -${formatSilver(amount)} por <@${interaction.user.id}>. Motivo: ${reason}`

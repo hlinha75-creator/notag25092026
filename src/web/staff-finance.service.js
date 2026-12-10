@@ -1,3 +1,4 @@
+const ids = require('../config/ids');
 const finance = require('../modules/finance/finance.service');
 const financeRepo = require('../modules/finance/finance.repository');
 const { formatSilver } = require('../utils/silver');
@@ -43,4 +44,23 @@ async function manageStaffWithdraw(client, { actorId, requestId, action }) {
   return { request, message: messages[action] };
 }
 
-module.exports = { manageStaffWithdraw };
+async function debitStaffBalance(client, { actorId, userId, amount, reason, confirmation, requestId }) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId ?? '')) {
+    throw actionError('Identificador de ajuste inválido.');
+  }
+  const value = /^\d+$/.test(amount ?? '') ? Number(amount) : NaN;
+  if (!/^\d{17,20}$/.test(userId ?? '')) throw actionError('Informe um ID de membro do Discord válido.');
+  const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
+  const member = guild.members.cache?.get(userId) || await guild.members.fetch(userId).catch((error) => {
+    if (error.code === 10007) return null;
+    throw error;
+  });
+  if (!member) throw actionError('Membro não encontrado no Discord da NOTAG.', 404);
+  const result = finance.applyManualDebit({
+    actorId, userId, amount: value, reason, allowNegative: confirmation === 'CONFIRMAR',
+    referenceType: 'staff_dashboard', referenceId: `${actorId}:${requestId.toLowerCase()}`
+  });
+  return { ...result, message: `Débito registrado. Saldo: ${formatSilver(result.beforeBalance)} → ${formatSilver(result.afterBalance)}.` };
+}
+
+module.exports = { debitStaffBalance, manageStaffWithdraw };

@@ -878,7 +878,7 @@ async function postForm(path, values) {
   });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) window.location.assign('/?login=required');
-  if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a ação.');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível concluir a ação.'), { code: data.code });
   return data;
 }
 
@@ -1176,6 +1176,7 @@ async function loadSession() {
   state.userId = user.id;
   state.permissions = permissions || { full: true, registrations: true };
   document.querySelector('#intelligence-link').hidden = !state.permissions.intelligence;
+  document.querySelector('#staff-balance-debit').hidden = !state.permissions.debitBalance;
   if (!state.permissions.full) {
     state.currentView = 'registrations';
     document.querySelectorAll('.nav-item').forEach((item) => { item.hidden = item.dataset.view !== 'registrations'; });
@@ -1362,6 +1363,39 @@ document.querySelector('#albion-data-file').addEventListener('change', async (ev
 document.querySelector('#albion-data-text').addEventListener('input', resetOperationalPreview);
 document.querySelector('#albion-data-analyze').addEventListener('click', analyzeOperationalData);
 document.querySelector('#albion-data-confirm').addEventListener('click', confirmOperationalData);
+const debitForm = document.querySelector('#staff-balance-debit-form');
+let debitAttempt;
+debitForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!state.permissions.debitBalance) return;
+  const button = debitForm.querySelector('button[type="submit"]');
+  if (button.disabled) return;
+  const values = Object.fromEntries(new FormData(debitForm));
+  const payload = JSON.stringify(values);
+  if (!debitAttempt || debitAttempt.payload !== payload) {
+    if (!window.confirm('Confirmar o débito e gravar a operação no histórico financeiro?')) return;
+    debitAttempt = { payload, requestId: crypto.randomUUID() };
+  }
+  button.disabled = true;
+  try {
+    const body = await postForm('/api/staff/balance-debits', { ...values, requestId: debitAttempt.requestId });
+    debitAttempt = null;
+    debitForm.reset();
+    showStaffFinanceFeedback(body.result.message);
+    await loadDashboard();
+  } catch (error) {
+    if (error.code === 'FINANCE_ALREADY_APPLIED') {
+      debitAttempt = null;
+      debitForm.reset();
+      showStaffFinanceFeedback('Este débito já consta no histórico.');
+    } else {
+      showStaffFinanceFeedback(error.message, true);
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector('#staff-withdraw-list').addEventListener('click', (event) => {
   const button = event.target.closest('.staff-withdraw-action');
   if (button) manageStaffWithdrawal(button);

@@ -1,5 +1,12 @@
 # Testes de regressão
 
+## Discord · Loot e requisitos de CTA
+
+- A montagem do modal omitira o campo de estoque de armas em `free`, `role_free`, `weapon_declared` e com zero DPS. O envio só dispensava a leitura em `free`. As duas condições já estavam no commit raiz `d285a06` (13/11/2026) e aparecem em `6ca31c7` e `0197378`.
+- `test/ctaDetailsModal.test.js` monta os modais pelos handlers do Discord e envia somente os campos realmente montados, usando `ModalSubmitFields`. Os 24 cenários cobrem as sete políticas, zero DPS, CTA novo, repetição de evento e modelo salvo. O teste confirma os requisitos e a passagem à composição. A planilha e o catálogo externo usam fixtures.
+- Em Windows com Node 22.22.3 e Discord.js 14.27.0, `node --test test/ctaDetailsModal.test.js` reproduziu nove falhas no código original e aprovou 24 cenários com a correção. `npm test` aprovou 216 testes. `npm run test:syntax` e `npm run test:repository` passaram.
+- A revisão dirigida comparou os campos dos modais de eventos comuns, Raid Avalon, Raid Dragão e World Boss com seus handlers, além do envio do criador visual do site. O site trata o estoque como opcional e normaliza a lista conforme a política e a contagem.
+
 ## Backups automáticos em produção
 
 - `test/linuxLifecycle.test.js` verifica o snapshot recuperável anterior às migrações, a preservação de dados em um reinício normal e a ausência de novos snapshots nesse reinício.
@@ -37,7 +44,8 @@
 | HTTP 429, fila Albion e recuperação do ranking | `test/albionApi.test.js` e `test/notag.local.test.js` |
 | Artefato alterado e Node incompatível | `test/releaseGuardrails.test.js` |
 | Identidade de proprietário, rollback e rotinas de startup | `test/reconciliation.test.js` |
-| Retenção sem remoção, WAL confirmado, recuperação gzip, concorrência, limite em bytes e falhas de snapshot antes de migrações | `test/backupRetention.test.js` |
+| Pagamentos de saque e evento confirmam a interação antes da transação. Cota de backup cheia não bloqueia o crédito/débito; repetição não cria lançamento duplicado. | `test/incidentesFinanceiros.test.js` e `test/backupRetention.test.js` |
+| Retenção sem remoção, snapshots protegidos, WAL confirmado, recuperação gzip, corrupção, concorrência, limite em bytes, ENOSPC, falha do compressor e snapshots pré-migração sem perda de arquivo nem escrita financeira parcial | `test/backupRetention.test.js` |
 | Voz de convidado, horário com segundos e Looter na composição CTA | `test/reconciliation.test.js` |
 | OAuth da tesouraria, salvamento de configurações e migração de regras | `test/webDashboard.test.js`, `test/eventSavedConfigurations.test.js` e `test/mandatoryRulesMigration.test.js` |
 | Startup, SIGTERM real no Linux e chamada do handler por IPC no Windows, com Discord simulado | `test/linuxLifecycle.test.js` |
@@ -89,3 +97,9 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - Publicar pelo site atualiza o mesmo evento no Discord. A edição de informações pelo Discord atualiza o registro lido pelo site. As vagas do rascunho podem ser ajustadas no site. A composição visual publicada continua fixa para preservar inscrições e armas.
 - A proteção de edição usa revisões no SQLite, com checagem antes da escrita. Salvar um novo modelo com nome já existente abre a opção de mudar o nome no Discord e retorna conflito no site. A reserva e a recuperação da publicação continuam na migração 94.
 - Playwright em Edge, com demonstração sintética, verifica prévia automática, fuso, atalhos e larguras de 320, 390, 768 e 1440 px. Em celular, a prévia vem antes dos campos e o botão principal tem 44 px de altura.
+
+## Pagamentos após atualização da política de backups
+
+- Na integração do PR #11 com a `main`, o primeiro teste completo reprovou 7 de 227 testes: o pagamento de saque ainda chamava `backupDatabase`, removida do fluxo financeiro na política atual. O caminho também tornava a transação dependente da capacidade de snapshots.
+- A chamada obsoleta foi removida. Os testes isolados usam SQLite temporário e simulam cota de backup de 100 bytes; confirmam ACK antes do pagamento/crédito, sucesso sob cota cheia e ausência de segundo lançamento ao repetir a interação. O teste web confirma o pagamento do painel.
+- Windows com Node 22.22.3: `node --test test/incidentesFinanceiros.test.js test/backupRetention.test.js` aprovou 8 testes; `npm test` aprovou 227/227; `npm run test:syntax` aprovou 249 arquivos; `npm run test:repository` aprovou 327 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou.

@@ -195,7 +195,9 @@ function withdrawRequestContent(request, options = {}) {
   const statusText = {
     requested: 'Aguardando pagamento',
     approved: `Aprovado: ${mentionOrDash(approvedBy)} | Aguardando pagamento`,
-    paid: `Aprovado: ${mentionOrDash(approvedBy)} | Pago: ${mentionOrDash(paidBy)}`,
+    paid: approvedBy
+      ? `Aprovado: ${mentionOrDash(approvedBy)} | Pago: ${mentionOrDash(paidBy)}`
+      : `Pago direto: ${mentionOrDash(paidBy)}`,
     refused: `Recusado: ${mentionOrDash(refusedBy)}`
   }[status] || `Status: ${status}`;
   const note = truncateInline(request.note);
@@ -655,9 +657,9 @@ async function handleButton(interaction) {
       rememberedTextInput('consumables', 'Consumiveis', draft.consumables, { required: false, placeholder: 'Ex: 4x Giga Pot T7 / 2x Omelete Avaloniano T7', style: TextInputStyle.Paragraph, maxLength: 1000 }),
       rememberedTextInput('mount', 'Montaria', draft.mount, { required: false, placeholder: 'Ex: 120%+', maxLength: 200 })
     ];
-    if (draft.composition.dps > 0 && !['free', 'role_free', 'weapon_declared'].includes(draft.dpsPolicy)) fields.push(
+    if (dpsPool.requiresDpsPoolInput(draft.composition.dps, draft.dpsPolicy)) fields.push(
       rememberedTextInput('dpsPool', draft.dpsPolicy === 'caller' ? 'Armas do caller — Nome: quantidade' : 'Limites DPS — Nome: quantidade', dpsPool.formatDpsPoolText(draft.dpsPool), {
-        required: draft.composition.dps > 0,
+        required: true,
         placeholder: draft.dpsPolicy === 'caller' ? '! Prisma: 1\n! Luvas Cravadas: 1\nFura-Bruma: 2' : 'Prisma: 1\nLuvas Cravadas: 1\nFura-Bruma: 2',
         style: TextInputStyle.Paragraph,
         maxLength: 4000
@@ -1409,16 +1411,23 @@ async function handleButton(interaction) {
       if (!can(interaction.member, 'approvePayment')) {
         return interaction.reply({ content: 'Voce nao tem permissao para aprovar pagamento.', flags: MessageFlags.Ephemeral });
       }
+      if (!await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
       if (interaction.message?.id) {
         eventsRepo.updateReviewMetadata(eventId, { finance_message_id: interaction.message.id });
       }
       const current = eventsRepo.getEvent(eventId);
       if (!current || current.status !== 'pending_payment') {
         await interaction.message.edit({ components: [] }).catch(() => {});
-        return interaction.reply({ content: 'Este evento nao esta pendente de pagamento. O botao foi removido.', flags: MessageFlags.Ephemeral });
+        return safeEditReply(interaction, { content: 'Este evento nao esta pendente de pagamento. O botao foi removido.' });
       }
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const paymentResult = events.approveEventPayment({ eventId, actorId: interaction.user.id });
+      let paymentResult;
+      try {
+        paymentResult = events.approveEventPayment({ eventId, actorId: interaction.user.id });
+      } catch (error) {
+        if (error.code !== 'BACKUP_BUDGET_EXCEEDED') throw error;
+        console.warn('Pagamento de evento bloqueado pelo orçamento de backups:', { eventId, code: error.code, message: error.message });
+        return safeEditReply(interaction, { content: `${error.message} O evento continua pendente e os saldos não foram creditados.` });
+      }
       await events.syncEventWorkflowMessages(interaction.client, eventId);
       const transactions = Array.isArray(paymentResult) ? paymentResult : (paymentResult.transactions || []);
       const raidRewards = await events.grantRaidAvalonRewards({ guild: interaction.guild, eventId, actorId: interaction.user.id });
@@ -1838,6 +1847,11 @@ async function handleButton(interaction) {
     return interaction.reply({ content: 'Pedido recusado. Nenhum saldo foi alterado.', flags: MessageFlags.Ephemeral });
   }
 
+  if (scope === 'finance' && ['approve_withdraw', 'refuse_withdraw', 'pay_withdraw'].includes(action)) {
+    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
+    if (action === 'pay_withdraw' && !await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
+  }
+
   if (scope === 'finance' && ['approve_withdraw', 'refuse_withdraw', 'pay_withdraw'].includes(action) && interaction.message?.id) {
     financeRepo.setWithdrawStaffMessage({
       id: Number(id),
@@ -1847,7 +1861,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'approve_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const request = financeRepo.getWithdrawRequest(Number(id));
     if (!request) return interaction.reply({ content: 'Solicitacao de saque nao encontrada.', flags: MessageFlags.Ephemeral });
     if (request.status === 'approved') {
@@ -1876,7 +1889,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'refuse_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const request = financeRepo.getWithdrawRequest(Number(id));
     if (!request) return interaction.reply({ content: 'Solicitacao de saque nao encontrada.', flags: MessageFlags.Ephemeral });
     if (request.status === 'paid') {
@@ -1898,7 +1910,6 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'pay_withdraw') {
-    if (!can(interaction.member, 'approvePayment')) return interaction.reply({ content: 'Sem permissao.', flags: MessageFlags.Ephemeral });
     const transaction = finance.payWithdraw({ requestId: Number(id), actorId: interaction.user.id });
     await finance.notifyBalanceTransactions({ client: interaction.client, transactions: [transaction] });
     const paidRequest = financeRepo.getWithdrawRequest(Number(id)) || {
@@ -1909,7 +1920,7 @@ async function handleButton(interaction) {
       paid_by: interaction.user.id
     };
     await interaction.message.edit({ content: withdrawRequestContent(paidRequest, { status: 'paid', paidBy: interaction.user.id }), components: [] }).catch(() => {});
-    return interaction.reply({ content: 'Saque pago e saldo descontado.', flags: MessageFlags.Ephemeral });
+    return safeEditReply(interaction, { content: 'Saque pago e saldo descontado.' });
   }
 
   if (scope === 'admin_menu') {

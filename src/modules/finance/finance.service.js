@@ -62,6 +62,17 @@ const applyBalanceTransaction = transaction(({
   return { type, userId, originalUserId, amount, reason, referenceType, referenceId, createdBy, beforeBalance, afterBalance };
 });
 
+function applyManualDebit({ userId, amount, reason, actorId, referenceType, referenceId, allowNegative }) {
+  if (!/^\d{17,20}$/.test(userId)) throw new Error('Informe um ID de membro do Discord válido.');
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Informe um valor de débito maior que zero.');
+  const description = String(reason ?? '').trim();
+  if (!description || description.length > 500) throw new Error('Informe um motivo de até 500 caracteres.');
+  return applyBalanceTransaction({
+    type: 'manual_remove', userId, amount: -amount, reason: description,
+    referenceType, referenceId, createdBy: actorId, allowNegative
+  });
+}
+
 const applyManyTransactions = transaction((items) => {
   return items.map((item) => applyBalanceTransaction(item));
 });
@@ -273,6 +284,7 @@ function transitionPaymentRequest(request, status, actorId) {
 
 module.exports = {
   applyBalanceTransaction,
+  applyManualDebit,
   applyManyTransactions,
   approveWithdraw,
   approvePaymentRequest,
