@@ -24,6 +24,7 @@ const balanceIssueReport = require('./modules/finance/balanceIssueReport.service
 const operations = require('./modules/operations/operations.service');
 const mandatoryRules = require('./modules/operations/mandatoryRules.service');
 const { startResourceMonitor } = require('./modules/operations/resourceMonitor');
+const { backupSpaceAlert } = require('./modules/operations/backupAlerts');
 const campaigns = require('./modules/campaigns/campaigns.service');
 const guildReverification = require('./modules/members/guildReverification.service');
 const activityRoles = require('./modules/members/activityRoles.service');
@@ -54,7 +55,12 @@ async function cleanupEventTempRoles(client) {
 
 console.log(JSON.stringify({ event: 'runtime.start', build: publicBuildInfo() }));
 migrate();
-backupDatabase('startup');
+try {
+  backupDatabase('startup');
+} catch (error) {
+  if (error.code !== 'BACKUP_BUDGET_EXCEEDED') throw error;
+  console.warn(JSON.stringify({ event: 'sqlite_backup_startup_blocked', code: error.code, message: error.message }));
+}
 
 const recovered = voice.markRunningEventsForReview();
 if (recovered > 0) {
@@ -67,6 +73,7 @@ if (closedVoiceSessions > 0) {
 
 const client = new Client(createDiscordClientOptions());
 startResourceMonitor({ client, jobMetrics: getTaskMetrics, expiringStoreMetrics: getExpiringStoreMetrics });
+const backupAlertTask = backgroundTask(backupSpaceAlert(client), 'Falha no alerta de espaço para backups:');
 
 const recurring = {
   balanceBackup: backgroundTask(() => balanceBackup.postDailyBackupIfNeeded(client), 'Falha ao postar backup diario de saldos:'),
@@ -166,6 +173,7 @@ client.once('clientReady', () => {
   const recurringEventsTask = backgroundTask(() => processRecurringEvents(client), 'Falha ao processar séries de eventos:');
   void runTasks([
     recurringEventsTask,
+    ...(env.nodeEnv === 'production' ? [backupAlertTask] : []),
     recurring.expiredReviews,
     recurring.inactiveEventVoice,
     backgroundTask(() => retiredContent.removeRetiredOneTimeContent(client), 'Falha ao remover campanha e anúncio de temporada antigos:'),
@@ -191,6 +199,7 @@ client.once('clientReady', () => {
   ]);
 
   scheduleTaskGroups([
+    ...(env.nodeEnv === 'production' ? [{ intervalMs: 60_000, tasks: [backupAlertTask] }] : []),
     { intervalMs: 60_000, tasks: [recurringEventsTask] },
     {
       intervalMs: 60000,
