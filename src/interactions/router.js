@@ -1,4 +1,5 @@
 const { handleCommand } = require('../commands/handlers');
+const eventTax = require('../commands/eventTax');
 const { handleButton } = require('./buttons');
 const { handleModal } = require('./modals');
 const { handleSelect, openAdvancedEventType } = require('./selects');
@@ -23,6 +24,7 @@ async function handleInteraction(interaction) {
     if (interaction.customId?.startsWith('event_model:')) return await eventModels.handle(interaction);
     if (interaction.customId?.startsWith('event_series:')) return await eventSeries.handle(interaction);
     if (interaction.isButton()) {
+      if (interaction.customId.startsWith('event_tax:details:')) return await eventTax.handleDetails(interaction);
       if (interaction.customId.startsWith('temp_voice:')) return await temporaryVoice.handleButton(interaction);
       if (interaction.customId.startsWith('caller_schedule:')) return await callerSchedule.handleButton(interaction);
       if (interaction.customId.startsWith('wtb:')) return await wtb.handleButton(interaction);

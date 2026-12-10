@@ -1097,13 +1097,35 @@ function markReviewApproved({ eventId, approvedBy }) {
     .run(approvedBy, eventId);
 }
 
+const eventTaxAmount = 'MAX(0, r.loot_total + r.silver_bags - r.repair - r.net_loot)';
+const approvedTaxWindow = "r.status = 'approved' AND r.approved_at BETWEEN datetime(?) AND datetime(?)";
+
 function sumApprovedEventTax(start, end) {
   return getDatabase().prepare(`
-    SELECT COALESCE(SUM(MAX(0, loot_total + silver_bags - repair - net_loot)), 0) AS total
-    FROM event_reviews
-    WHERE status = 'approved'
-      AND approved_at BETWEEN datetime(?) AND datetime(?)
+    SELECT COALESCE(SUM(${eventTaxAmount}), 0) AS total
+    FROM event_reviews r
+    WHERE ${approvedTaxWindow}
   `).get(start.toISOString(), end.toISOString()).total;
+}
+
+function listApprovedEventTaxDetails(start, end) {
+  return getDatabase().prepare(`
+    SELECT r.event_id, e.event_code, e.title, strftime('%Y-%m-%dT%H:%M:%SZ', r.approved_at) AS approved_at,
+      r.tax_percent, ${eventTaxAmount} AS tax,
+      COALESCE(l.primary_discord_id, p.discord_id) AS member_id,
+      COALESCE(NULLIF(primary_user.albion_name, ''), NULLIF(participant_user.albion_name, ''),
+        NULLIF(primary_user.discord_name, ''), NULLIF(participant_user.discord_name, ''),
+        'Membro ' || COALESCE(l.primary_discord_id, p.discord_id)) AS member_name,
+      p.payout_amount
+    FROM event_reviews r
+    JOIN events e ON e.id = r.event_id
+    LEFT JOIN event_participants p ON p.event_id = r.event_id AND p.is_spectator = 0
+    LEFT JOIN linked_discord_accounts l ON l.linked_discord_id = p.discord_id
+    LEFT JOIN users primary_user ON primary_user.discord_id = COALESCE(l.primary_discord_id, p.discord_id)
+    LEFT JOIN users participant_user ON participant_user.discord_id = p.discord_id
+    WHERE ${approvedTaxWindow}
+    ORDER BY r.approved_at DESC, r.event_id DESC, p.discord_id
+  `).all(start.toISOString(), end.toISOString());
 }
 
 function listExpiredReviewChannels(nowIso) {
@@ -1120,6 +1142,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  listApprovedEventTaxDetails,
   sumApprovedEventTax,
   assertEventTemplateRevision,
   getSavedEventTemplate,

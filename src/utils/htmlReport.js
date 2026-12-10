@@ -198,6 +198,7 @@ function escapeHtml(value) {
 }
 
 module.exports = {
+  escapeHtml,
   htmlReportAttachment,
   renderHtmlReport
 };
