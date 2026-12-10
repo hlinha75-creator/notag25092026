@@ -135,7 +135,7 @@ test('240 MB: recupera espaço em dois ciclos, preserva pontos protegidos e evit
   fill();
   assert.equal(archiveStatus(dir).paymentsFit, 0);
   const firstThree = protectedSet();
-  const candidate = archiveStatus(dir).candidates[0];
+  const candidate = archiveStatus(dir).nextCandidate;
 
   await assert.rejects(runArchive(config, transport, cipher, () => { throw Error('USB desconectado'); }), /USB desconectado/);
   assert.ok(fs.existsSync(path.join(dir, candidate)));
@@ -284,4 +284,25 @@ test('exportação criptografa os bytes e uma origem que não abre como SQLite p
   }, fixtureCipher(), () => dirs), /not a database/i);
   assert.deepEqual(reports, ['verification_failed']);
   assert.deepEqual(fs.readFileSync(path.join(folder, names[0])), blob);
+});
+
+test('seleção minimiza o número de retiradas e prefere o menor arquivo suficiente', () => {
+  const folder = fs.mkdtempSync(path.join(root, 'minimum-'));
+  const names = Array.from({ length: 6 }, (_, i) => 'notag-2026-01-0' + (i + 1) + 'T00-00-00-000Z-startup.sqlite.gz');
+  function size(name, bytes) {
+    const file = path.join(folder, name);
+    fs.closeSync(fs.openSync(file, 'a'));
+    fs.truncateSync(file, bytes);
+  }
+  [12, 9, 10, 12, 12, 12].forEach((mb, i) => size(names[i], mb * 1_000_000));
+  size('padding', 75_000_000);
+  let status = archiveStatus(folder);
+  assert.equal(status.targetBytes - status.freeBytes, 10_000_000);
+  assert.equal(status.nextCandidate, names[2]);
+  size('padding', 85_000_000);
+  status = archiveStatus(folder);
+  assert.equal(status.targetBytes - status.freeBytes, 20_000_000);
+  assert.equal(status.nextCandidate, names[0]);
+  fs.unlinkSync(path.join(folder, names[0]));
+  assert.equal(archiveStatus(folder).nextCandidate, names[1]);
 });

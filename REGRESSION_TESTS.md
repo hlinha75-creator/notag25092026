@@ -71,3 +71,7 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 ## Arquivamento de espaço
 
 `test/backupArchive.test.js` usa SQLite sintético e 240 MB para encher e recuperar o orçamento por dois ciclos. Cobre falta do pendrive, falha de transferência, recuperação inválida, reinício do worker, envios simultâneos, snapshots protegidos, recibos inválidos, transferência criptografada e alerta para staff. Para usar Age real na suíte, indique o executável em `NOTAG_TEST_AGE_EXE`.
+
+## Retenção automática com reserva configurável
+
+O ensaio de 10/12 usa backups sintéticos em SQLite. A seleção escolhe um arquivo suficiente quando existe e começa pelo maior quando são necessários vários. O teste compara a escolha antes e depois da retirada. O ciclo integrado valida ausência do pendrive, preservação do original, duas cópias recuperáveis, retomada e créditos sem duplicação.

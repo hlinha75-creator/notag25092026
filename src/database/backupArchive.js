@@ -5,7 +5,21 @@ const { SNAPSHOT, filesIn, planBackupRetention } = require('./backupRetention');
 
 const SNAPSHOT_FLOOR = 18_000_000;
 const ALERT_SNAPSHOTS = 5;
-const TARGET_SNAPSHOTS = 6;
+const DEFAULT_TARGET_SNAPSHOTS = 6;
+
+function reserveSnapshots() {
+  const value = Number(process.env.BACKUP_ARCHIVE_TARGET_SNAPSHOTS ?? DEFAULT_TARGET_SNAPSHOTS);
+  if (!Number.isSafeInteger(value) || value < 3 || value > 100) {
+    throw Error('BACKUP_ARCHIVE_TARGET_SNAPSHOTS deve ser um inteiro de 3 a 100.');
+  }
+  return value;
+}
+
+function nextSnapshot(eligible, deficit) {
+  if (deficit <= 0 || !eligible.length) return null;
+  const bySize = [...eligible].sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
+  return (bySize.find(file => file.size >= deficit) || bySize.at(-1)).name;
+}
 const WORKER_GRACE_MS = 15 * 60_000;
 const HEARTBEAT_FILE = 'backup-archive-worker.json';
 const sha256 = /^[a-f0-9]{64}$/;
@@ -20,11 +34,13 @@ function archiveStatus(dir) {
     && !fs.existsSync(file.path + '.sha256')
     && !['-wal', '-shm', '-journal'].some(suffix => fs.existsSync(file.path + suffix)))
     .reverse();
+  const reserve = reserveSnapshots();
+  const targetBytes = Math.min(plan.maxBytes, estimatedBytes * reserve);
   return {
     usedBytes: plan.bytes, maxBytes: plan.maxBytes, freeBytes, estimatedBytes,
     paymentsFit: Math.floor(freeBytes / estimatedBytes),
-    warning: freeBytes <= estimatedBytes * ALERT_SNAPSHOTS,
-    targetBytes: Math.min(plan.maxBytes, estimatedBytes * TARGET_SNAPSHOTS),
+    warning: freeBytes <= estimatedBytes * Math.min(ALERT_SNAPSHOTS, reserve - 1),
+    targetBytes, nextCandidate: nextSnapshot(eligible, targetBytes - freeBytes),
     candidates: eligible.map(file => file.name)
   };
 }
@@ -88,6 +104,9 @@ async function pruneSnapshot(dir, proof, { publicKey, appId, now = Date.now() })
   // The archive never deletes one of the three newest files and does not take the writer's lock.
   // Writers only add new immutable snapshots. The final checks and unlink are synchronous.
   assertIdentity(dir, identity);
+  if (archiveStatus(dir).nextCandidate !== identity.name) {
+    throw Error('A reserva ou a seleção de snapshots mudou. Recalcule no próximo ciclo.');
+  }
   fs.unlinkSync(path.join(dir, identity.name));
   return { removed: identity.name, bytes: identity.size };
 }

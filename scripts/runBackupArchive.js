@@ -200,15 +200,15 @@ async function runArchive(config, transport, cipher, resolveDestinations = () =>
     return { status, removed };
   }
   try {
-    while (status.freeBytes < status.targetBytes && status.candidates.length) {
-      const identity = await transport.inspect(status.candidates[0]);
+    while (status.nextCandidate) {
+      const identity = await transport.inspect(status.nextCandidate);
       const copies = await archiveSnapshot(config, transport, cipher, resolveDestinations, identity);
       const proof = signReceipt({ application: config.app, identity, copies, verifiedAt: Date.now() }, config.signingKey);
       fs.appendFileSync(config.receipts, JSON.stringify(proof) + '\n', { mode: 0o600, flush: true });
       removed.push(await transport.prune(proof));
       status = await transport.status();
     }
-    await transport.report(status.warning ? 'unavailable' : 'healthy');
+    await transport.report(status.freeBytes < status.targetBytes ? 'unavailable' : 'healthy');
     return { status, removed };
   } catch (error) {
     await transport.report('verification_failed');
