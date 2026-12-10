@@ -3,7 +3,6 @@ const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const finance = require('../modules/finance/finance.service');
 const campaigns = require('../modules/campaigns/campaigns.service');
-const balanceBackup = require('../modules/csv/balanceBackup.service');
 const { safeSend } = require('../utils/discord');
 const { parseSilver } = require('../utils/silver');
 const { normalizeEventType } = require('../modules/events/eventTypes');
@@ -269,7 +268,6 @@ async function approveStaffEventPayment(client, input) {
   }
 
   await events.scheduleReviewChannelDeletion(client, event.id, 14);
-  await balanceBackup.postEventBalanceBackup(client, event.id);
 
   const raidText = raidRewards.granted || raidRewards.points
     ? ` Carreira: ${raidRewards.points} ponto(s), ${raidRewards.granted} tag(s) nova(s).`

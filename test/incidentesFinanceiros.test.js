@@ -17,7 +17,6 @@ const finance = require('../src/modules/finance/finance.service');
 const repo = require('../src/modules/finance/finance.repository');
 const events = require('../src/modules/events/events.service');
 const eventsRepo = require('../src/modules/events/events.repository');
-const balanceBackup = require('../src/modules/csv/balanceBackup.service');
 const { handleInteraction } = require('../src/interactions/router');
 const { handleModal } = require('../src/interactions/modals');
 const { createRequestHandler } = require('../src/web/server');
@@ -106,7 +105,7 @@ test('créditos reduzem, quitam e ultrapassam a dívida, mantendo bloqueio de sa
   assert.ok(finance.requestWithdraw({ userId, amount: 1_000_000 }).lastInsertRowid);
 });
 
-test('saque confirma a interação antes da cópia, reporta teto, e o retry debita só uma vez', async (t) => {
+test('saque confirma antes do pagamento e retry não duplica débito com cota de backup cheia', async (t) => {
   const userId = '723456789012345678';
   repo.setBalance({ userId, amount: 1_500_927 });
   const { lastInsertRowid: requestId } = finance.requestWithdraw({ userId, amount: 1_500_000 });
@@ -119,7 +118,6 @@ test('saque confirma a interação antes da cópia, reporta teto, e o retry debi
   });
   env.nodeEnv = 'production';
   process.env.BACKUP_MAX_BYTES = '100';
-  const logged = t.mock.method(console, 'error', () => {});
   const steps = [];
   const call = () => {
     const i = {
@@ -133,23 +131,19 @@ test('saque confirma a interação antes da cópia, reporta teto, e o retry debi
   };
   await call();
   assert.equal(steps[0], 'deferred');
-  assert.match(steps[1], /Orçamento de backups excedido/);
-  assert.ok(logged.mock.calls.some(x => x.arguments[1]?.code === 'BACKUP_BUDGET_EXCEEDED'));
-  assert.equal(repo.getWithdrawRequest(requestId).status, 'requested');
-  assert.equal(ledger(userId).length, 0);
-  process.env.BACKUP_MAX_BYTES = '240000000';
-  await call();
-  const backupCount = fs.readdirSync(path.join(directory,'backups')).length;
-  await call();
-  assert.equal(fs.readdirSync(path.join(directory,'backups')).length, backupCount);
-  assert.ok(steps.some(x => x?.includes('Pago direto:')));
-  assert.equal(repo.getWithdrawRequest(requestId).reviewed_by, null);
+  assert.ok(steps.some(x => x?.includes('Saque pago e saldo descontado.')));
+  assert.equal(repo.getWithdrawRequest(requestId).status, 'paid');
   assert.equal(repo.getWithdrawRequest(requestId).paid_by, staffId);
+  assert.equal(repo.getBalance(userId), 927);
+  assert.equal(ledger(userId).length, 1);
+  await call();
+  assert.ok(steps.at(-1).includes('não está pendente') || steps.at(-1).includes('nao esta pendente'));
+  assert.equal(repo.getWithdrawRequest(requestId).status, 'paid');
   assert.equal(repo.getBalance(userId), 927);
   assert.equal(ledger(userId).length, 1);
 });
 
-test('botão de aprovação confirma antes do backup e o retry credita cada participante uma vez', async (t) => {
+test('botão de aprovação confirma antes do crédito e retry não duplica com cota de backup cheia', async (t) => {
   const participants = [
     ['823456789012345678', 3_000_000],
     ['923456789012345678', 1_500_000]
@@ -172,8 +166,6 @@ test('botão de aprovação confirma antes do backup e o retry credita cada part
   t.mock.method(events, 'syncEventWorkflowMessages', async () => {});
   t.mock.method(events, 'grantRaidAvalonRewards', async () => ({}));
   t.mock.method(events, 'scheduleReviewChannelDeletion', async () => {});
-  t.mock.method(balanceBackup, 'postEventBalanceBackup', async () => {});
-  const logged = t.mock.method(console, 'warn', () => {});
   const steps = [];
   const files = () => fs.readdirSync(path.join(directory, 'backups')).sort();
   const before = files();
@@ -198,24 +190,12 @@ test('botão de aprovação confirma antes do backup e o retry credita cada part
   assert.equal(eventsRepo.getReview(eventId).finance_message_id, null);
   await call();
   assert.equal(steps[1], 'deferred');
-  assert.match(steps[2], /Orçamento de backups excedido.*evento continua pendente.*saldos não foram creditados/);
-  assert.ok(logged.mock.calls.some(x => x.arguments[1]?.code === 'BACKUP_BUDGET_EXCEEDED'));
+  assert.match(steps[2], /Pagamento aprovado e saldos depositados/);
   assert.deepEqual(files(), before);
-  assert.equal(eventsRepo.getEvent(eventId).status, 'pending_payment');
-  assert.equal(eventsRepo.getReview(eventId).status, 'pending_approval');
-  assert.equal(eventsRepo.getReview(eventId).approved_by, null);
-  for (const [userId] of participants) {
-    assert.equal(ledger(userId).length, 0);
-    assert.equal(repo.getBalance(userId), 0);
-  }
-
-  process.env.BACKUP_MAX_BYTES = '240000000';
-  await call();
-  assert.match(steps.at(-1), /Pagamento aprovado e saldos depositados/);
   assert.equal(eventsRepo.getEvent(eventId).status, 'approved');
   assert.equal(eventsRepo.getReview(eventId).approved_by, staffId);
   const afterPayment = files();
-  assert.equal(afterPayment.length, before.length + 1);
+  assert.deepEqual(afterPayment, before);
   await call();
   assert.match(steps.at(-1), /nao esta pendente de pagamento/);
   assert.deepEqual(files(), afterPayment);

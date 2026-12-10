@@ -21,8 +21,7 @@ src/index.js
 Responsabilidades:
 
 - carregar ambiente;
-- rodar migrations;
-- criar backup de startup;
+- criar um snapshot antes de aplicar migrações pendentes;
 - inicializar client Discord;
 - registrar listeners;
 - iniciar rotinas periodicas;

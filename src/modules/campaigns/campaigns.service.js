@@ -1,7 +1,6 @@
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
 const ids = require('../../config/ids');
 const { transaction } = require('../../database/connection');
-const { backupDatabase } = require('../../database/backup');
 const audit = require('../audit/audit.repository');
 const finance = require('../finance/finance.service');
 const financeRepo = require('../finance/finance.repository');
@@ -173,7 +172,6 @@ const donateFromBalanceTransaction = transaction(({ userId, amount, actorId, con
   const value = Math.floor(Number(amount || 0));
   if (!Number.isFinite(value) || value <= 0) throw new Error('Informe um valor maior que zero.');
 
-  backupDatabase('before_campaign_balance_donation');
   const currentBalance = financeRepo.getBalance(userId);
   if (currentBalance <= 0) throw new Error('Voce nao tem saldo positivo para doar.');
   if (value > currentBalance) {

@@ -1097,6 +1097,15 @@ function markReviewApproved({ eventId, approvedBy }) {
     .run(approvedBy, eventId);
 }
 
+function sumApprovedEventTax(start, end) {
+  return getDatabase().prepare(`
+    SELECT COALESCE(SUM(MAX(0, loot_total + silver_bags - repair - net_loot)), 0) AS total
+    FROM event_reviews
+    WHERE status = 'approved'
+      AND approved_at BETWEEN datetime(?) AND datetime(?)
+  `).get(start.toISOString(), end.toISOString()).total;
+}
+
 function listExpiredReviewChannels(nowIso) {
   return getDatabase()
     .prepare(`
@@ -1111,6 +1120,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  sumApprovedEventTax,
   assertEventTemplateRevision,
   getSavedEventTemplate,
   listFavoriteEventTemplates,

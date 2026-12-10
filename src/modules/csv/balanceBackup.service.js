@@ -5,32 +5,16 @@ const financeRepo = require('../finance/finance.repository');
 const { toCsv } = require('../../utils/csv');
 const backupsInProgress = new Set();
 
-async function postEventBalanceBackup(client, eventId) {
-  return postBalanceBackup(client, {
-    key: `event:${eventId}`,
-    triggerType: 'event',
-    referenceId: String(eventId),
-    reason: `Backup automatico de saldos apos evento #${eventId}`
-  });
-}
-
 async function postDailyBackupIfNeeded(client) {
   const last = lastSentBackup('daily');
   if (last?.sent_at_ms != null && Date.now() - last.sent_at_ms < 24 * 60 * 60 * 1000) {
     return null;
   }
 
-  return postBalanceBackup(client, {
-    key: `daily:${saoPauloDateKey()}`,
-    triggerType: 'daily',
-    referenceId: saoPauloDateKey(),
-    reason: 'Backup automatico de saldos a cada 24 horas'
-  });
-}
-
-async function postBalanceBackup(client, { key, triggerType, referenceId, reason }) {
+  const referenceId = saoPauloDateKey();
+  const key = `daily:${referenceId}`;
   if (backupsInProgress.has(key)) return null;
-  const started = beginBackup({ key, triggerType, referenceId });
+  const started = beginBackup(key, referenceId);
   if (!started) return null;
   backupsInProgress.add(key);
 
@@ -39,8 +23,8 @@ async function postBalanceBackup(client, { key, triggerType, referenceId, reason
     if (!channel?.isTextBased()) throw new Error('Canal de arquivar nao encontrado ou nao e texto.');
 
     const message = await channel.send({
-      content: reason,
-      files: [balancesBackupAttachment(triggerType, referenceId)]
+      content: 'Backup automatico de saldos a cada 24 horas',
+      files: [balancesBackupAttachment(referenceId)]
     });
     markBackupSent({ key, channelId: channel.id, messageId: message.id });
     return message;
@@ -53,7 +37,7 @@ async function postBalanceBackup(client, { key, triggerType, referenceId, reason
   }
 }
 
-function balancesBackupAttachment(triggerType, referenceId) {
+function balancesBackupAttachment(referenceId) {
   const rows = financeRepo.listAllBalances().map((row) => ({
     discord_id: row.discord_id || '',
     discord_name: row.discord_name || '',
@@ -62,11 +46,11 @@ function balancesBackupAttachment(triggerType, referenceId) {
     last_updated: row.last_updated || ''
   }));
   const csv = toCsv(rows, ['discord_id', 'discord_name', 'albion_name', 'balance', 'last_updated']);
-  const fileName = `backup-saldos-${safeFilePart(triggerType)}-${safeFilePart(referenceId || saoPauloDateKey())}.csv`;
+  const fileName = `backup-saldos-daily-${referenceId}.csv`;
   return new AttachmentBuilder(Buffer.from(csv, 'utf8'), { name: fileName });
 }
 
-function beginBackup({ key, triggerType, referenceId }) {
+function beginBackup(key, referenceId) {
   const db = getDatabase();
   const existing = db.prepare('SELECT * FROM balance_csv_backups WHERE backup_key = ?').get(key);
   if (existing?.status === 'sent') return false;
@@ -82,8 +66,8 @@ function beginBackup({ key, triggerType, referenceId }) {
 
   db.prepare(`
     INSERT INTO balance_csv_backups (backup_key, trigger_type, reference_id)
-    VALUES (?, ?, ?)
-  `).run(key, triggerType, referenceId || null);
+    VALUES (?, 'daily', ?)
+  `).run(key, referenceId);
   return true;
 }
 
@@ -130,17 +114,4 @@ function saoPauloDateKey() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function safeFilePart(value) {
-  return String(value || 'backup')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 60) || 'backup';
-}
-
-module.exports = {
-  balancesBackupAttachment,
-  postDailyBackupIfNeeded,
-  postEventBalanceBackup
-};
+module.exports = { postDailyBackupIfNeeded };

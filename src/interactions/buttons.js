@@ -12,7 +12,6 @@ const finance = require('../modules/finance/finance.service');
 const balanceReversal = require('../modules/finance/balanceReversal.service');
 const audit = require('../modules/audit/audit.repository');
 const csv = require('../modules/csv/csv.service');
-const balanceBackup = require('../modules/csv/balanceBackup.service');
 const albionVerification = require('../modules/albion/guildVerification.service');
 const deposit = require('../modules/deposit/deposit.service');
 const inactiveEvents = require('../modules/members/inactiveEvents.service');
@@ -1453,7 +1452,6 @@ async function handleButton(interaction) {
         components: []
       }).catch(() => {});
       await events.scheduleReviewChannelDeletion(interaction.client, eventId, 14);
-      await balanceBackup.postEventBalanceBackup(interaction.client, eventId);
       const raidText = raidRewards.granted || raidRewards.points
         ? ` Carreira: ${raidRewards.points} ponto(s) registrado(s), ${raidRewards.granted} tag(s) nova(s).`
         : '';

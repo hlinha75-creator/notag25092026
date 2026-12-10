@@ -44,6 +44,10 @@ O registro entregue pelo bot vem de [src/commands/definitions.js](../src/command
 ## Comandos de mensagem e ferramentas
 
 - **!noguildmember** inicia por DM o fluxo de conferência da lista de membros da guilda.
+- **!arrecadação** mostra as taxas dos loots aprovados no bot nas últimas 168 horas. Também aceita `!arrecadacao` e `!arredação`. Consulte a taxa da prata do chão no painel da guilda no Albion.
+- **!backup** envia em DM quatro CSVs e quatro HTMLs: saldos, lançamentos, eventos e participantes. Só o ID exato do dono da guilda configurada pode solicitar, pelo servidor ou por DM. IDs vinculados aparecem com a conta principal. Abra o HTML para consultar os valores e IDs sem conversão de formato por um aplicativo de planilha.
+- **!backup completo** inclui um SQLite consistente da mesma leitura, compactado como `.sqlite.gz` e acompanhado de SHA-256. Se houver partes numeradas, reúna todas na mesma pasta, combine a partir da parte `.001` e descompacte o gzip. A área de backups do bot não é usada para essa exportação.
+- **!avisotaxas** publica o aviso de CTA e taxas em **#avisos**, com confirmação de leitura. A cada 24 horas, o bot substitui os lembretes no tópico do aviso e menciona os membros pendentes. Staff, ADM e dono podem publicar e usar `!pausaravisotaxas` para suspender os lembretes.
 - **!roamingspring** entra pelo dispatcher de mensagens e segue as permissões e regras do comando.
 - **npm run audit:channels** é a ferramenta CLI de inventário de canais.
 - **npm run rename:channels** mostra a prévia de alterações. A execução com --apply altera canais e exige autorização operacional.

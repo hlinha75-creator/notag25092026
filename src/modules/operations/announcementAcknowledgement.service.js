@@ -1,5 +1,6 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { getDatabase } = require('../../database/connection');
+const TAX_NOTICE_KEY = 'guild_tax_notice_v1';
 
 function acknowledgementCount(announcementKey) {
   const row = getDatabase().prepare(`
@@ -15,7 +16,7 @@ function acknowledgementComponents(announcementKey, count = acknowledgementCount
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`announcement:ack:${announcementKey}`)
-        .setLabel(`OK (${count})`)
+        .setLabel(announcementKey === TAX_NOTICE_KEY ? `Li e estou ciente (${count})` : `OK (${count})`)
         .setEmoji('\u2705')
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
@@ -68,6 +69,7 @@ function registerAcknowledgement(announcementKey, userId) {
 }
 
 module.exports = {
+  TAX_NOTICE_KEY,
   acknowledgementComponents,
   acknowledgementCount,
   acknowledgementListPages,

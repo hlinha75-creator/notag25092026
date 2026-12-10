@@ -1,6 +1,5 @@
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const { transaction } = require('../../database/connection');
-const { backupDatabase } = require('../../database/backup');
 const audit = require('../audit/audit.repository');
 const repo = require('./finance.repository');
 const { formatSilver } = require('../../utils/silver');
@@ -75,7 +74,6 @@ function applyManualDebit({ userId, amount, reason, actorId, referenceType, refe
 }
 
 const applyManyTransactions = transaction((items) => {
-  backupDatabase('before_finance_transaction');
   return items.map((item) => applyBalanceTransaction(item));
 });
 
@@ -211,7 +209,6 @@ const payWithdraw = transaction(({ requestId, actorId }) => {
       + 'Recuse este pedido e solicite um novo valor.'
     );
   }
-  backupDatabase('before_withdraw_payment');
   const result = applyBalanceTransaction({
     type: 'withdraw_paid',
     userId: request.user_id,
@@ -226,7 +223,6 @@ const payWithdraw = transaction(({ requestId, actorId }) => {
 });
 
 const approvePaymentRequest = transaction(({ requestId, actorId }) => {
-  backupDatabase('before_payment_request_approval');
   const request = repo.getPaymentRequest(requestId);
   if (!request) throw new Error('Pedido de pagamento nao encontrado.');
   if (request.status !== 'requested') throw new Error('Pedido de pagamento nao esta pendente.');

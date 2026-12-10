@@ -116,8 +116,8 @@ function renderHtmlReport({ title, subtitle, summary, rows, columns, csv, csvNam
     const rawRows = ${safeRows};
     const formattedRows = ${safeFormattedRows};
     const columns = ${safeColumns};
-    const csvData = ${JSON.stringify(csv)};
-    const csvName = ${JSON.stringify(csvName)};
+    const csvData = ${JSON.stringify(csv).replace(/</g, '\\u003c')};
+    const csvName = ${JSON.stringify(csvName).replace(/</g, '\\u003c')};
     const search = document.querySelector('#search');
     const sort = document.querySelector('#sort');
     const rowsEl = document.querySelector('#rows');
