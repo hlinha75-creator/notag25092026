@@ -1,4 +1,6 @@
 const roamingSpring = require('../commands/roamingSpring');
+const eventTax = require('../commands/eventTax');
+const guildTaxNotice = require('../modules/operations/guildTaxNotice.service');
 const noGuildMemberCommand = require('../modules/members/noGuildMemberCommand.service');
 const guildVerification = require('../modules/albion/guildVerification.service');
 const missions = require('../modules/missions/missions.service');
@@ -6,6 +8,8 @@ const wtb = require('../modules/marketplace/wtb.service');
 const mandatoryRules = require('../modules/operations/mandatoryRules.service');
 
 const handlers = [
+  [eventTax, 'handleMessage', 'Falha ao consultar arrecadação dos eventos:'],
+  [guildTaxNotice, 'handleMessage', 'Falha ao publicar o aviso de CTA e taxas:'],
   [roamingSpring, 'handleMessage', 'Falha ao executar !roamingspring:'],
   [noGuildMemberCommand, 'handleMessage', 'Falha ao executar !noguildmember:'],
   [guildVerification, 'handleDirectNickReply', 'Falha ao tratar resposta de nick por DM:'],

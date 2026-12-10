@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Aviso de CTA e arrecadação
+
+- `test/eventTaxCommand.test.js` verifica a janela de 168 horas, a exclusão de eventos pendentes, antigos ou futuros, e o total sem arredondamento.
+- `test/guildTaxNotice.test.js` usa SQLite isolado e Discord simulado para verificar autorização, publicação única, confirmação de leitura, persistência após recarregar o módulo, substituição do lembrete e pausa.
+- Em Windows com Node 22.22.3, `npm ci --engine-strict` e `npm test` concluíram com 194 testes aprovados.
+
 ## Eventos V2 · Incremento 4
 
 - `test/quickEvent.test.js` usa relógio simulado para gerar várias datas UTC, persistir rascunhos entre processos, evitar sobreposição e validar a edição concorrente pelo Discord e pelo site.

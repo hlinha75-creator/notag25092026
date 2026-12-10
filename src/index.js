@@ -23,6 +23,7 @@ const balanceBackup = require('./modules/csv/balanceBackup.service');
 const balanceIssueReport = require('./modules/finance/balanceIssueReport.service');
 const operations = require('./modules/operations/operations.service');
 const mandatoryRules = require('./modules/operations/mandatoryRules.service');
+const guildTaxNotice = require('./modules/operations/guildTaxNotice.service');
 const { startResourceMonitor } = require('./modules/operations/resourceMonitor');
 const campaigns = require('./modules/campaigns/campaigns.service');
 const guildReverification = require('./modules/members/guildReverification.service');
@@ -80,6 +81,7 @@ const recurring = {
   missionReminders: backgroundTask(() => missions.processDueReminders(client), 'Falha ao processar lembretes de missoes:'),
   eventRoles: backgroundTask(() => cleanupEventTempRoles(client), 'Falha ao limpar cargos temporarios de eventos:'),
   mandatoryVoice: backgroundTask(() => mandatoryRules.enforceIfVoiceQuiet(client), 'Falha ao aplicar confirmação das novas regras:'),
+  guildTaxReminder: backgroundTask(() => guildTaxNotice.processReminders(client), 'Falha ao processar lembretes de CTA e taxas:'),
   expiredReviews: backgroundTask(() => events.cleanupExpiredReviewChannels(client), 'Falha ao limpar canais de revisao:'),
   inactiveEventVoice: backgroundTask(async () => {
     const result = await events.cleanupInactiveEventVoiceChannels(client);
@@ -187,10 +189,12 @@ client.once('clientReady', () => {
     backgroundTask(() => contentPreview.disableOpenPreviews(client), 'Falha ao remover previa de conteudos desativada:'),
     recurring.eventRoles,
     recurring.mandatoryVoice,
+    recurring.guildTaxReminder,
     backgroundTask(() => mandatoryRules.updateAnnouncementMessage(client), 'Falha ao atualizar o aviso das novas regras:')
   ]);
 
   scheduleTaskGroups([
+    { intervalMs: 5 * 60_000, tasks: [recurring.guildTaxReminder] },
     { intervalMs: 60_000, tasks: [recurringEventsTask] },
     {
       intervalMs: 60000,
