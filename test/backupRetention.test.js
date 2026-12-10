@@ -104,7 +104,7 @@ test('backup em produção inclui o WAL confirmado, é recuperável e respeita o
   }
 });
 
-test('retenção em operação financeira bloqueia com segurança em falhas e retoma sem duplicar', () => {
+test('cota cheia protege migrações e arquivos existentes, sem bloquear lançamentos nem pagamentos', () => {
   const directory = fs.mkdtempSync(path.join(tempRoot, 'finance-'));
   const projectRoot = path.resolve(__dirname, '..');
   const probe = String.raw`
@@ -121,13 +121,11 @@ test('retenção em operação financeira bloqueia com segurança em falhas e re
 
     const { getDatabase } = require('./src/database/connection');
     const { migrate } = require('./src/database/migrate');
-    const { applyManyTransactions } = require('./src/modules/finance/finance.service');
+    const finance = require('./src/modules/finance/finance.service');
     const { getBalance } = require('./src/modules/finance/finance.repository');
     const { planBackupRetention } = require('./src/database/backupRetention');
     const db = getDatabase();
     const backupDir = path.join(path.dirname(process.env.DATABASE_PATH), 'backups');
-    migrate();
-
     const item = operation => ({
       type: 'quick_deposit', userId: 'retention-user', amount: 20, reason: 'Fixture',
       referenceType: 'quick_deposit', referenceId: operation, createdBy: 'staff'
@@ -137,45 +135,60 @@ test('retenção em operação financeira bloqueia com segurança em falhas e re
       ledger: db.prepare('SELECT COUNT(*) FROM balance_transactions WHERE user_id = ?').pluck().get('retention-user'),
       audit: db.prepare("SELECT COUNT(*) FROM audit_logs WHERE target_id = ? AND type = 'balance_quick_deposit'").pluck().get('retention-user')
     });
-    const ids = () => fs.readdirSync(backupDir);
+    const ids = () => fs.readdirSync(backupDir).sort();
     const content = () => ids().map(name => [name, fs.readFileSync(path.join(backupDir, name)).toString('base64')]);
 
     try {
-      applyManyTransactions([item('first')]);
-      const first = counts();
-      assert.deepEqual(first, { balance: 20, ledger: 1, audit: 1 });
+      fs.mkdirSync(backupDir);
+      const pending = 'notag-2025-01-01T00-00-00-000Z-before_event_payment.sqlite';
+      fs.writeFileSync(path.join(backupDir, pending), 'backup preexistente');
       const before = content();
+      const versions = () => db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get();
 
       process.env.BACKUP_MAX_BYTES = String(planBackupRetention(backupDir).bytes);
-      assert.throws(() => applyManyTransactions([item('second')]), { code: 'BACKUP_BUDGET_EXCEEDED' });
+      assert.throws(migrate, { code: 'BACKUP_BUDGET_EXCEEDED' });
       delete process.env.BACKUP_MAX_BYTES;
-      assert.deepEqual(counts(), first);
+      assert.equal(versions(), 0);
       assert.deepEqual(content(), before);
 
       compressorUnavailable = true;
-      assert.throws(() => applyManyTransactions([item('second')]), /fixture de compactação/);
+      assert.throws(migrate, /fixture de compactação/);
       compressorUnavailable = false;
-      assert.deepEqual(counts(), first);
+      assert.equal(versions(), 0);
       assert.deepEqual(content(), before);
 
       const originalLink = fs.linkSync;
       fs.linkSync = () => { throw Object.assign(new Error('fixture de disco sem espaço'), { code: 'ENOSPC' }); };
       try {
-        assert.throws(() => applyManyTransactions([item('second')]), { code: 'ENOSPC' });
-        assert.deepEqual(counts(), first);
+        assert.throws(migrate, { code: 'ENOSPC' });
+        assert.equal(versions(), 0);
         assert.deepEqual(content(), before);
       } finally {
         fs.linkSync = originalLink;
       }
 
-      const pending = 'notag-2025-01-01T00-00-00-000Z-before_event_payment.sqlite';
-      fs.writeFileSync(path.join(backupDir, pending), 'sem cópia externa');
-      for (const operation of ['second', 'third', 'fourth', 'fifth']) applyManyTransactions([item(operation)]);
-      assert.deepEqual(counts(), { balance: 100, ledger: 5, audit: 5 });
-      assert.throws(() => applyManyTransactions([item('second')]), { code: 'FINANCE_ALREADY_APPLIED' });
-      assert.deepEqual(counts(), { balance: 100, ledger: 5, audit: 5 });
-      assert.ok(planBackupRetention(backupDir).archivePending.some(entry => entry.name === pending));
-      assert.equal(fs.readFileSync(path.join(backupDir, pending), 'utf8'), 'sem cópia externa');
+      migrate();
+      assert.ok(versions() > 0);
+      const saved = content();
+      assert.deepEqual(ids().filter(name => name.endsWith('-before_migration.sqlite.gz')).length, 1);
+      assert.equal(saved.length, 2);
+      process.env.BACKUP_MAX_BYTES = String(planBackupRetention(backupDir).bytes);
+      migrate();
+      finance.applyManyTransactions([item('first'), item('second')]);
+      const withdraw = finance.requestWithdraw({ userId: 'retention-user', amount: 10 });
+      const payment = finance.requestPayment({
+        userId: 'retention-user', amount: 5, service: 'Fixture', description: 'Pagamento de teste'
+      });
+      const withdrawPayment = { requestId: withdraw.lastInsertRowid, actorId: 'staff' };
+      const paymentApproval = { requestId: payment.lastInsertRowid, actorId: 'staff' };
+      finance.payWithdraw(withdrawPayment);
+      finance.approvePaymentRequest(paymentApproval);
+      assert.deepEqual(counts(), { balance: 35, ledger: 4, audit: 2 });
+      assert.throws(() => finance.applyManyTransactions([item('third'), item('first')]), { code: 'FINANCE_ALREADY_APPLIED' });
+      assert.throws(() => finance.payWithdraw(withdrawPayment), /nao esta pendente/);
+      assert.throws(() => finance.approvePaymentRequest(paymentApproval), /nao esta pendente/);
+      assert.deepEqual(counts(), { balance: 35, ledger: 4, audit: 2 });
+      assert.deepEqual(content(), saved);
     } finally {
       db.close();
     }

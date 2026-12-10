@@ -9,14 +9,14 @@ const directory = mkdtempSync(path.join(os.tmpdir(), 'notag-balance-backup-'));
 process.env.DATABASE_PATH = path.join(directory, 'fixture.sqlite');
 const { getDatabase } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
-const { postDailyBackupIfNeeded, postEventBalanceBackup } = require('../src/modules/csv/balanceBackup.service');
+const { postDailyBackupIfNeeded } = require('../src/modules/csv/balanceBackup.service');
 
 test.after(() => {
   getDatabase().close();
   rmSync(directory, { recursive: true, force: true });
 });
 
-test('disparos simultâneos de backup diário enviam apenas um CSV e registram seu envio', async t => {
+test('disparos simultâneos de backup diário enviam apenas um CSV e registram seu envio', async () => {
   migrate();
   let sends = 0;
   const channel = {
@@ -44,17 +44,32 @@ test('disparos simultâneos de backup diário enviam apenas um CSV e registram s
       .then(result => { if (result !== null || fetches !== 0) process.exitCode = 1; });
   `], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 10000 });
   assert.equal(restarted.status, 0, restarted.error?.message || restarted.stderr);
+});
 
-  // A falha de envio libera a chave e a próxima tentativa preserva o mesmo registro.
+test('backup diário tenta novamente após falha e preserva o registro histórico de evento', async t => {
+  const db = getDatabase();
+  db.prepare("DELETE FROM balance_csv_backups WHERE trigger_type = 'daily'").run();
+  db.prepare(`INSERT INTO balance_csv_backups (backup_key, trigger_type, reference_id, status, sent_at)
+    VALUES ('event:10', 'event', '10', 'sent', CURRENT_TIMESTAMP)`).run();
   const transportError = new Error('fixture indisponível');
   const logger = t.mock.method(console, 'error', () => {});
   const failingClient = { channels: { fetch: async () => { throw transportError; } } };
-  assert.equal(await postEventBalanceBackup(failingClient, 10), null);
+  assert.equal(await postDailyBackupIfNeeded(failingClient), null);
   assert.equal(logger.mock.calls[0].arguments[1], transportError);
-  const eventBackup = getDatabase().prepare('SELECT status FROM balance_csv_backups WHERE backup_key = ?');
-  assert.equal(eventBackup.pluck().get('event:10'), 'failed');
-  assert.equal((await postEventBalanceBackup(client, 10)).id, 'message');
-  assert.equal(eventBackup.get('event:10'), 'sent');
+  const daily = db.prepare("SELECT backup_key, status FROM balance_csv_backups WHERE trigger_type = 'daily'");
+  const failed = daily.get();
+  assert.equal(failed.status, 'failed');
+  const client = { channels: { fetch: async () => ({
+    id: 'archive', isTextBased: () => true,
+    async send({ files }) {
+      assert.equal(files[0].name, `backup-saldos-${failed.backup_key.replace(':', '-')}.csv`);
+      return { id: 'message' };
+    }
+  }) } };
+  assert.equal((await postDailyBackupIfNeeded(client)).id, 'message');
+  assert.deepEqual(daily.all(), [{ backup_key: failed.backup_key, status: 'sent' }]);
+  assert.deepEqual(db.prepare("SELECT backup_key, status FROM balance_csv_backups WHERE trigger_type = 'event'").all(),
+    [{ backup_key: 'event:10', status: 'sent' }]);
 });
 
 

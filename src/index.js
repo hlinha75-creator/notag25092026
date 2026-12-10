@@ -10,7 +10,6 @@ const ids = require('./config/ids');
 const { createDiscordClientOptions } = require('./config/discordClientOptions');
 const commandDefinitions = require('./commands/definitions');
 const { migrate } = require('./database/migrate');
-const { backupDatabase } = require('./database/backup');
 const voice = require('./modules/voice/voice.service');
 const temporaryVoice = require('./modules/voice/temporaryVoice.service');
 const events = require('./modules/events/events.service');
@@ -55,7 +54,6 @@ async function cleanupEventTempRoles(client) {
 
 console.log(JSON.stringify({ event: 'runtime.start', build: publicBuildInfo() }));
 migrate();
-backupDatabase('startup');
 
 const recovered = voice.markRunningEventsForReview();
 if (recovered > 0) {

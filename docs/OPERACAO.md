@@ -65,8 +65,7 @@ npm start
 
 Ao iniciar, o bot:
 
-- roda migrations;
-- cria backup de startup;
+- aplica migrações pendentes após criar um snapshot;
 - marca eventos que estavam rodando para revisao se necessario;
 - fecha sessoes de voz abertas;
 - conecta no Discord;
@@ -106,19 +105,16 @@ Isso recria/atualiza paineis fixos nos canais configurados em `src/config/ids.js
 
 ## Backups
 
-O projeto tem backup automatico no startup e antes de migrations pendentes.
+O bot mantém duas rotinas automáticas:
 
-A aprovação de pagamentos de eventos usa a transação do ledger e não cria mais um snapshot SQLite antes do rateio. O CSV de saldos após o evento permanece ativo no Discord.
+- **Snapshot SQLite pré-migração.** Se houver migrações pendentes, o bot só as aplica depois de salvar o snapshot. A cota de backups pode bloquear essa inicialização.
+- **CSV diário de saldos no Discord.** O bot verifica ao conectar e a cada hora. O envio respeita 24 horas de intervalo e usa o canal de arquivo.
 
-Rotinas preservadas para decisão do dono:
-
-- **SQLite:** na inicialização e antes de migrações. Também antes de ajustes manuais de saldo, pagamento de saque, aprovação de pedido de pagamento, doação de saldo da campanha, sincronização ou importação de dados do Albion e importação de CSV. Scripts operacionais criam cópias antes de uma restauração ou de operações de importação e encerramento de campanha.
-- **CSV de saldos no Discord:** depois do pagamento de um evento (Discord ou painel) e diariamente, com carência de 24 horas.
-- **Arquivador automático:** ativação suspensa. O PR #14 segue separado, sem agendamento nesta alteração.
+Pagamentos, operações financeiras e importações no bot e no painel funcionam mesmo quando a cota de backups está cheia. Os arquivos existentes continuam no lugar e o arquivador automático do PR #14 permanece pausado.
 
 O comando `!backup` entrega CSV e HTML por DM ao dono da guilda. `!backup completo` acrescenta um SQLite verificado da mesma leitura. Ambos preservam o estoque existente.
 
-Tambem existe backup manual:
+As ferramentas de linha de comando são executadas manualmente. A rotina de restauração mantém a cópia de emergência do banco substituído. Para solicitar um backup manual pela linha de comando:
 
 ```bash
 npm run backup:db
