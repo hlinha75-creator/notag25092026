@@ -18,7 +18,6 @@ const campaigns = require('../campaigns/campaigns.service');
 const repo = require('./events.repository');
 const { calculateNetLoot, calculatePayouts } = require('./lootCalculator');
 const { formatSilver } = require('../../utils/silver');
-const { backupDatabase } = require('../../database/backup');
 const { normalizeAllowedMentions, safeSend } = require('../../utils/discord');
 const { embedFieldValue, embedLinesFields } = require('./eventPresentation');
 const { eventTypeEmoji, eventTypeLabel, usesVisualComposition } = require('./eventTypes');
@@ -3203,7 +3202,6 @@ function transitionFinanceEvent(eventId, expectedStatus, status) {
 const approveEventPayment = transaction(({ eventId, actorId }) => {
   const event = repo.getEvent(eventId);
   if (!event || event.status !== 'pending_payment') throw new Error('Evento nao esta pendente de pagamento.');
-  backupDatabase('before_event_payment');
   const participants = repo.listParticipants(eventId).filter((participant) => !participant.is_spectator && participant.payout_amount > 0);
   const campaignChoices = campaigns.createEventPayoutChoices({ event, participants, actorId });
 
