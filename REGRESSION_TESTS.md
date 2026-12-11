@@ -118,3 +118,9 @@ Windows, Node.js v22.22.3, SQLite temporário criado pelas migrações e Discord
 - Após a correção, testes focados cobrem parser dos 20 slots, emojis Unicode e personalizados, vagas faltantes/repetidas, horário futuro e duração relativa.
 - A integração verifica publicação em `1526954695938019490`, cópia e persistência da imagem ao atualizar a mensagem, e cancelamento/retentativa segura quando o anexo falha.
 - Fixture SQLite temporária e Discord simulado; nenhum banco ou canal real foi alterado.
+
+## Timeout no pagamento de saque · evidência original — 10/12/2026
+
+- Origem: captura do canal financeiro com “O aplicativo não respondeu a tempo” ao pagar um saque. Causa raiz e situação na `main` em `AUDITORIA.md` §15.
+- Na linha de base `680d4ed7dc207490f2abbb91c0a457eb7e1ef12b`, `node --test --test-name-pattern="bot confirma saque antes" test/notag.local.test.js` falhou: `finance.payWithdraw` era iniciado com `interaction.deferred === false`, antes de um backup SQLite síncrono. Com a correção, o teste passou com débito único e repetição rejeitada.
+- Essa verificação rodou numa cópia local não integrada (Windows, Node.js v22.22.3, SQLite temporário, Discord simulado). A cobertura vigente é `test/incidentesFinanceiros.test.js`, registrada em “Pagamentos após atualização da política de backups”.
