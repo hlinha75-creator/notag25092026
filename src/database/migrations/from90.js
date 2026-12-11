@@ -176,5 +176,12 @@ module.exports = [
         CREATE INDEX idx_event_occurrences_due ON event_occurrences(state, scheduled_at);
       `);
     }
+  },
+  {
+    version: 98,
+    name: 'custom_event_build_image',
+    up(db) {
+      db.exec('ALTER TABLE custom_events ADD COLUMN build_image_url TEXT');
+    }
   }
 ];

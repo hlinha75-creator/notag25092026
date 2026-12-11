@@ -1,4 +1,5 @@
 const roamingSpring = require('../commands/roamingSpring');
+const ctaCommand = require('../commands/cta');
 const eventTax = require('../commands/eventTax');
 const ownerBackup = require('../commands/ownerBackup');
 const guildTaxNotice = require('../modules/operations/guildTaxNotice.service');
@@ -10,6 +11,7 @@ const mandatoryRules = require('../modules/operations/mandatoryRules.service');
 
 const handlers = [
   [ownerBackup, 'handleMessage', 'Falha ao iniciar backup privado:'],
+  [ctaCommand, 'handleMessage', 'Falha ao executar !cta:'],
   [eventTax, 'handleMessage', 'Falha ao consultar arrecadação dos eventos:'],
   [guildTaxNotice, 'handleMessage', 'Falha ao publicar o aviso de CTA e taxas:'],
   [roamingSpring, 'handleMessage', 'Falha ao executar !roamingspring:'],

@@ -43,6 +43,12 @@ O registro entregue pelo bot vem de [src/commands/definitions.js](../src/command
 
 ## Comandos de mensagem e ferramentas
 
+### `!cta`
+
+Caller, Staff, ADM e Recrutador podem iniciar o assistente. Ele pergunta título, descrição e início (por exemplo, `30m`, `2h` ou uma data/hora UTC futura), depois pede os 20 espaços da composição em uma mensagem com emoji e nome de arma, e uma imagem anexada da build geral. Mostra uma prévia completa antes de publicar; responda `CONFIRMAR`, `EDITAR` para recomeçar ou `CANCELAR`. Cada resposta deve chegar em até cinco minutos.
+
+O evento interativo é publicado em <#1526954695938019490>, e o bot copia a imagem para a publicação.
+
 - **!noguildmember** inicia por DM o fluxo de conferência da lista de membros da guilda.
 - **!arrecadação** mostra as taxas dos loots aprovados no bot nas últimas 168 horas. Também aceita `!arrecadacao` e `!arredação`. Consulte a taxa da prata do chão no painel da guilda no Albion.
 - **!backup** envia em DM quatro CSVs e quatro HTMLs: saldos, lançamentos, eventos e participantes. Só o ID exato do dono da guilda configurada pode solicitar, pelo servidor ou por DM. IDs vinculados aparecem com a conta principal. Abra o HTML para consultar os valores e IDs sem conversão de formato por um aplicativo de planilha.

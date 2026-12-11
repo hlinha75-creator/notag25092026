@@ -682,13 +682,24 @@ function replaceEventCompositionSlots(db, eventId, slots) {
   }
 }
 
-function createCustomEventMeta({ eventId, eventDay, timeRange, lootRules, consumables, mountRequirement, slots, dpsPool, dpsPolicy = 'caller' }) {
+function createCustomEventMeta({
+  eventId,
+  eventDay,
+  timeRange,
+  lootRules,
+  consumables,
+  mountRequirement,
+  slots,
+  dpsPool,
+  dpsPolicy = 'caller',
+  buildImageUrl = null
+}) {
   return transaction(() => {
     const db = getDatabase();
     db.prepare(`
       INSERT INTO custom_events
-        (event_id, event_day, time_range, loot_rules, consumables, mount_requirement, dps_policy)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+        (event_id, event_day, time_range, loot_rules, consumables, mount_requirement, dps_policy, build_image_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(event_id) DO UPDATE SET
         event_day = excluded.event_day,
         time_range = excluded.time_range,
@@ -696,8 +707,9 @@ function createCustomEventMeta({ eventId, eventDay, timeRange, lootRules, consum
         consumables = excluded.consumables,
         mount_requirement = excluded.mount_requirement,
         dps_policy = excluded.dps_policy,
+        build_image_url = COALESCE(excluded.build_image_url, custom_events.build_image_url),
         updated_at = CURRENT_TIMESTAMP
-    `).run(eventId, eventDay, timeRange, lootRules, consumables, mountRequirement, dpsPolicy);
+    `).run(eventId, eventDay, timeRange, lootRules, consumables, mountRequirement, dpsPolicy, buildImageUrl);
 
     replaceEventCompositionSlots(db, eventId, slots);
     if (dpsPool !== undefined) {
@@ -727,6 +739,15 @@ function createCustomEventMeta({ eventId, eventDay, timeRange, lootRules, consum
 
 function getCustomEventMeta(eventId) {
   return getDatabase().prepare('SELECT * FROM custom_events WHERE event_id = ?').get(eventId);
+}
+
+function updateCustomEventBuildImageUrl(eventId, imageUrl) {
+  getDatabase().prepare(`
+    UPDATE custom_events
+    SET build_image_url = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE event_id = ?
+  `).run(imageUrl, eventId);
+  return getCustomEventMeta(eventId);
 }
 
 function listCustomEventSlots(eventId) {
@@ -1154,6 +1175,7 @@ module.exports = {
   getEventConfiguration,
   getSavedEventConfiguration,
   getCustomEventMeta,
+  updateCustomEventBuildImageUrl,
   getGroupDungeonBuildMeta,
   getVisualEventBuildMeta,
   getOpenVoiceSession,

@@ -226,6 +226,45 @@ function saveSlotPage({ id, creatorId, page, values }) {
   return result;
 }
 
+function saveCompositionSlots({ id, creatorId, slots }) {
+  const draft = getDraft(id, creatorId);
+  if (!Array.isArray(slots) || slots.length !== draft.slotDefinitions.length) {
+    throw new Error(`Informe os ${draft.slotDefinitions.length} espaços da composição.`);
+  }
+  const slotMap = new Map();
+  for (const slot of slots) {
+    const key = `${slot.role}:${Number(slot.index)}`;
+    if (slotMap.has(key)) throw new Error('A composição contém espaços duplicados.');
+    slotMap.set(key, slot);
+  }
+  for (const slot of draft.slotDefinitions) {
+    const configured = slotMap.get(`${slot.role}:${slot.index}`);
+    if (!configured) throw new Error(`Está faltando ${slot.fieldLabel}.`);
+    if (String(configured.value || '').trim().length > 80) {
+      throw new Error(`${slot.fieldLabel} aceita no máximo 80 caracteres para a arma.`);
+    }
+    slot.value = clean(configured.value, 80);
+    slot.emojiName = clean(configured.emojiName, 80) || null;
+    slot.emojiId = clean(configured.emojiId, 24) || null;
+    if (!slot.value || !slot.emojiName) throw new Error(`${slot.fieldLabel} precisa ter arma e emoji.`);
+  }
+  return draft;
+}
+
+function setBuildImageUrl({ id, creatorId, imageUrl, imageFilename = null }) {
+  const draft = getDraft(id, creatorId);
+  const value = String(imageUrl || '').trim();
+  if (value.length > 2000) throw new Error('O link da imagem ultrapassa o limite permitido.');
+  if (value && !/^https:\/\//i.test(value)) throw new Error('A imagem da build precisa usar HTTPS.');
+  const filename = clean(imageFilename, 100);
+  if (filename && !/^cta-build\.(?:png|jpe?g|gif|webp|avif)$/i.test(filename)) {
+    throw new Error('Formato de arquivo de imagem da build inválido.');
+  }
+  draft.buildImageUrl = value || null;
+  draft.buildImageFilename = filename || null;
+  return draft;
+}
+
 function setCatalog({ id, creatorId, builds }) {
   const draft = getDraft(id, creatorId);
   draft.catalog = Array.isArray(builds) ? builds.map((build) => ({ ...build })) : [];
@@ -372,6 +411,8 @@ module.exports = {
   selectBuild,
   setSlotBuild,
   setCatalog,
+  saveCompositionSlots,
+  setBuildImageUrl,
   saveSlotPage,
   slotPage,
   compositionStep

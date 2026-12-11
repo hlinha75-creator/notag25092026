@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Comando `!cta`
+
+- O fluxo publicado no canal de World Boss usa rascunho e serviços de evento existentes; os testes cobrem validação dos 20 slots, horário, imagem geral, publicação e repetição após falha parcial.
+- Durante a implementação da migração 98, `npm test` detectou 2 falhas em 232 testes nas expectativas das migrações `mandatoryRulesMigration` e `phase4Contracts`. As fixtures/contratos foram atualizados para incluir a nova migração, sem alterar a sequência histórica; após a correção, `npm test` aprovou 232/232.
+- Windows com Node 22.22.3: `npm test` aprovou 232/232; `npm run test:syntax` aprovou 251 arquivos; `npm run test:repository` aprovou 327 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou.
+
 ## Discord · Loot e requisitos de CTA
 
 - A montagem do modal omitira o campo de estoque de armas em `free`, `role_free`, `weapon_declared` e com zero DPS. O envio só dispensava a leitura em `free`. As duas condições já estavam no commit raiz `d285a06` (13/11/2026) e aparecem em `6ca31c7` e `0197378`.
@@ -103,3 +109,12 @@ Em 27/11/2026, o teste de backup diário demonstrou dois envios de CSV antes da 
 - Na integração do PR #11 com a `main`, o primeiro teste completo reprovou 7 de 227 testes: o pagamento de saque ainda chamava `backupDatabase`, removida do fluxo financeiro na política atual. O caminho também tornava a transação dependente da capacidade de snapshots.
 - A chamada obsoleta foi removida. Os testes isolados usam SQLite temporário e simulam cota de backup de 100 bytes; confirmam ACK antes do pagamento/crédito, sucesso sob cota cheia e ausência de segundo lançamento ao repetir a interação. O teste web confirma o pagamento do painel.
 - Windows com Node 22.22.3: `node --test test/incidentesFinanceiros.test.js test/backupRetention.test.js` aprovou 8 testes; `npm test` aprovou 227/227; `npm run test:syntax` aprovou 249 arquivos; `npm run test:repository` aprovou 327 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou.
+
+## Assistente de composição CTA — 11/12/2026
+
+Windows, Node.js v22.22.3, SQLite temporário criado pelas migrações e Discord simulado.
+
+- Linha de base: no commit `680d4ed7dc207490f2abbb91c0a457eb7e1ef12b`, `node --test test/ctaCommand.test.js` falhou porque `src/commands/cta.js` não existia.
+- Após a correção, testes focados cobrem parser dos 20 slots, emojis Unicode e personalizados, vagas faltantes/repetidas, horário futuro e duração relativa.
+- A integração verifica publicação em `1526954695938019490`, cópia e persistência da imagem ao atualizar a mensagem, e cancelamento/retentativa segura quando o anexo falha.
+- Fixture SQLite temporária e Discord simulado; nenhum banco ou canal real foi alterado.
