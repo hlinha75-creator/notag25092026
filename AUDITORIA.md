@@ -538,3 +538,12 @@ A comparação de 316 caminhos identificou 125 diferenças entre produção e ar
 - O entry point contém um registro de `clientReady` e um de `interactionCreate`. Os dois listeners de entrada de membro e os quatro de voz servem a ações distintas. A inspeção identificou sobreposição real entre bootstrap e agendamento no backup diário, com reprodução isolada acima.
 - `package.json` e a dependência de voz exigem Node 22.12 ou posterior. A instalação atual da Discloud foi observada em Node 20.20.2. O candidato usa o seletor documentado `latest`. A versão que o provedor resolve para o aplicativo continua pendente de homologação no provedor.
 - A auditoria do GitHub encontrou zero webhooks no repositório, zero deployments, zero environments e apenas o workflow de CI. A API de instalações negou o token da CLI com HTTP 403. O painel Discloud redirecionou para login. Resta verificar o vínculo do NOTAG e sua branch no painel autenticado.
+
+## 15. Registro de problema: timeout ao pagar saque — 10/12/2026
+
+- Evidência: captura enviada do canal financeiro mostra “O aplicativo não respondeu a tempo” junto aos controles de uma solicitação de saque.
+- Commit de referência da linha de base local: `680d4ed7dc207490f2abbb91c0a457eb7e1ef12b`.
+- Causa raiz: o handler de pagamento não confirmava a interação antes de chamar `finance.payWithdraw`; esse caminho fazia uma cópia SQLite síncrona (`VACUUM INTO`) antes de alterar saldo e ledger. O Discord expirava a interação antes de receber a resposta.
+- Correção: confirmar a interação antes de processar o pagamento e responder ao final editando a confirmação. Se não for possível confirmar, o processamento não começa.
+- Regressão na cópia local: `bot confirma saque antes de executar a transacao financeira` falhava na linha de base e passou após a correção, conferindo também débito único e rejeição de repetição. Windows/Node.js v22.22.3, SQLite temporário e Discord simulado. Nenhum deploy, restart ou pagamento de produção foi realizado.
+- Situação na `main`: a correção foi integrada pelo PR #11 (`safeDeferReply` antes de `finance.payWithdraw` em `src/interactions/buttons.js`), que também retirou o backup do fluxo financeiro. A cobertura está em `test/incidentesFinanceiros.test.js` (“saque confirma antes do pagamento e retry não duplica débito com cota de backup cheia”). Ver “Pagamentos após atualização da política de backups” em `REGRESSION_TESTS.md`.
