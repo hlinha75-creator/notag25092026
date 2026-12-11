@@ -17,6 +17,8 @@ const { migrate } = require('../src/database/migrate');
 const events = require('../src/modules/events/events.service');
 const eventsRepo = require('../src/modules/events/events.repository');
 const customEventWizard = require('../src/modules/events/customEventWizard.service');
+const ctaCommand = require('../src/commands/cta');
+const ids = require('../src/config/ids');
 const finance = require('../src/modules/finance/finance.service');
 const financeRepo = require('../src/modules/finance/finance.repository');
 const deposit = require('../src/modules/deposit/deposit.service');
@@ -598,6 +600,140 @@ test('evento personalizado cria telas dinamicas e salva detalhes por vaga', asyn
   customEventWizard.removeDraft(draft.id, 'creator-custom');
 });
 
+test('!cta publica os 20 espaços e copia a imagem geral para a mensagem do evento', async () => {
+  const harness = createDiscordHarness();
+  const imageUrl = 'https://cdn.discordapp.com/attachments/123/456/build.png';
+  const inputs = [
+    { content: 'CTA de teste' },
+    { content: 'Build geral para o evento' },
+    { content: '2h' },
+    {
+      content: [
+        'TANK 1: 🛡️ Incubus',
+        'TANK 2: 🛡️ Martelo',
+        'HEALER 1: 💚 Hallow',
+        'HEALER 2: 💚 Fallen',
+        'SUPORTE 1: ✨ Shadowcaller',
+        'SUPORTE 2: ✨ Enigmatic',
+        ...Array.from({ length: 14 }, (_, index) => `DPS ${index + 1}: ⚔️ Arma ${index + 1}`)
+      ].join('\n')
+    },
+    {
+      content: '',
+      attachments: new Map([['build', {
+        url: imageUrl,
+        name: 'build.png',
+        contentType: 'image/png',
+        size: 1024
+      }]])
+    },
+    { content: 'CONFIRMAR' }
+  ];
+  const channel = await harness.client.channels.fetch('test-events');
+  channel.awaitMessages = async ({ filter, max }) => {
+    assert.equal(max, 1);
+    const response = inputs.shift();
+    response.author = { id: 'cta-creator', bot: false };
+    assert.equal(filter(response), true);
+    return { first: () => response };
+  };
+  const replies = [];
+  const creator = { id: 'cta-creator', bot: false, username: 'CTA creator' };
+  harness.guild.id = ids.guildId;
+  const message = {
+    content: '!cta',
+    author: creator,
+    guild: harness.guild,
+    member: { roles: { cache: new Map([[ids.roles.caller, {}]]) } },
+    client: harness.client,
+    channel,
+    reply: async (payload) => replies.push(payload)
+  };
+
+  assert.equal(await ctaCommand.handleMessage(message), true);
+  assert.deepEqual(inputs, []);
+  const event = eventsRepo.listInteractiveEvents().find((candidate) => candidate.creator_id === creator.id);
+  assert.ok(event);
+  assert.equal(event.message_channel_id, ids.channels.worldBoss);
+  assert.equal(eventsRepo.listCustomEventSlots(event.id).length, 20);
+  const savedImageUrl = eventsRepo.getCustomEventMeta(event.id).build_image_url;
+  assert.notEqual(savedImageUrl, imageUrl);
+  const publication = harness.messages.get(event.message_id);
+  assert.equal(publication.payload.embeds[0].data.image.url, savedImageUrl);
+  assert.equal(publication.payload.attachments[0].filename, 'cta-build.png');
+  assert.match(publication.payload.embeds[0].data.description, /Tank.*Incubus/);
+  assert.match(publication.payload.embeds[0].data.description, /DPS 14.*Arma 14/);
+  const imageAttachmentId = [...publication.attachments.keys()][0];
+  await events.joinCustomEventSlot(harness.interaction('cta-participant'), event.id, 'dps', 1);
+  assert.equal(publication.payload.attachments[0].id, imageAttachmentId);
+  assert.equal(replies.length, 0);
+});
+
+test('CTA parcialmente publicado por falha de imagem é cancelado e pode ser tentado novamente', async () => {
+  const harness = createDiscordHarness();
+  harness.guild.id = ids.guildId;
+  const creatorId = 'cta-retry-creator';
+  const draft = customEventWizard.createDraft({
+    creatorId,
+    title: 'CTA com retentativa',
+    description: 'Teste de falha parcial',
+    scheduledTime: '11/12/2099 18:00 UTC',
+    location: 'A combinar',
+    composition: '2,2,2,14'
+  });
+  customEventWizard.saveCompositionSlots({
+    id: draft.id,
+    creatorId,
+    slots: [
+      ...['tank', 'healer', 'support'].flatMap((role) => [1, 2].map((index) => ({
+        role,
+        index,
+        value: `${role} ${index}`,
+        emojiName: '🛡️'
+      }))),
+      ...Array.from({ length: 14 }, (_, index) => ({
+        role: 'dps',
+        index: index + 1,
+        value: `dps ${index + 1}`,
+        emojiName: '⚔️'
+      }))
+    ]
+  });
+  customEventWizard.setBuildImageUrl({
+    id: draft.id,
+    creatorId,
+    imageUrl: 'https://cdn.discordapp.com/attachments/123/456/build.png',
+    imageFilename: 'cta-build.png'
+  });
+
+  const channel = await harness.client.channels.fetch(ids.channels.worldBoss);
+  const originalSend = channel.send;
+  const incompleteMessage = {
+    id: 'incomplete-cta-message',
+    attachments: new Map(),
+    delete: async () => { incompleteMessage.deleted = true; }
+  };
+  channel.send = async () => incompleteMessage;
+  await assert.rejects(events.createCustomEventFromDraft(
+    harness.interaction(creatorId),
+    draft,
+    { postChannelId: ids.channels.worldBoss }
+  ), /imagem anexada/);
+  const cancelled = getDatabase().prepare('SELECT status FROM events WHERE creator_id = ?').get(creatorId);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(incompleteMessage.deleted, true);
+
+  channel.send = originalSend;
+  const event = await events.createCustomEventFromDraft(
+    harness.interaction(creatorId),
+    draft,
+    { postChannelId: ids.channels.worldBoss }
+  );
+  assert.equal(event.status, 'created');
+  assert.equal(eventsRepo.listInteractiveEvents().filter((candidate) => candidate.creator_id === creatorId).length, 1);
+  customEventWizard.removeDraft(draft.id, creatorId);
+});
+
 test('fluxo local cobre evento, voz, loot split, aprovacao, ledger, saque e deposito', async () => {
   const harness = createDiscordHarness();
   const creator = '1001';
@@ -916,10 +1052,23 @@ function createDiscordHarness() {
         fetch: async (messageId) => messages.get(messageId) || null
       },
       send: async (payload) => {
+        const messageId = `message-${++messageSeq}`;
+        const attachments = new Map((payload.files || []).map((file, index) => {
+          const id = `attachment-${messageSeq}-${index + 1}`;
+          const name = file.name || 'attachment.bin';
+          return [id, {
+            id,
+            name,
+            url: `https://cdn.discordapp.com/attachments/${messageId}/${encodeURIComponent(name)}`,
+            description: file.description || null,
+            size: 1024
+          }];
+        }));
         const message = {
-          id: `message-${++messageSeq}`,
+          id: messageId,
           channel,
           payload,
+          attachments,
           edit: async (nextPayload) => {
             message.payload = nextPayload;
             return message;

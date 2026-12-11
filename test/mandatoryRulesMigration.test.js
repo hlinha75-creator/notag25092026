@@ -43,6 +43,16 @@ seed.exec(`
     audience TEXT NOT NULL DEFAULT 'public'
   );
 
+  CREATE TABLE custom_events (
+    event_id INTEGER PRIMARY KEY,
+    event_day TEXT NOT NULL,
+    time_range TEXT NOT NULL,
+    loot_rules TEXT,
+    consumables TEXT,
+    mount_requirement TEXT,
+    dps_policy TEXT NOT NULL DEFAULT 'caller'
+  );
+
   -- Reproduz o esquema financeiro legado que já existia na versão 80.
   CREATE TABLE balance_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

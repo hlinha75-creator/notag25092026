@@ -371,17 +371,36 @@ function eventEmbed(event, participants = [], options = {}) {
   }
 
   if (event.status === 'running') {
-    return embed
+    const runningEmbed = embed
       .setTitle(null)
       .setDescription(commonEventAnnouncement(event, participants, { ...options, running: true, elapsed }))
       .addFields(
         { name: 'Voz', value: event.voice_channel_id ? `<#${event.voice_channel_id}>` : 'Sala em criacao', inline: true }
       );
+    return applyCustomEventBuildImage(runningEmbed, event);
   }
 
-  return embed
-    .setTitle(null)
-    .setDescription(commonEventAnnouncement(event, participants, options));
+  return applyCustomEventBuildImage(
+    embed.setTitle(null).setDescription(commonEventAnnouncement(event, participants, options)),
+    event
+  );
+}
+
+function applyCustomEventBuildImage(embed, event) {
+  const imageUrl = repo.getCustomEventMeta(event.id)?.build_image_url;
+  if (imageUrl) embed.setImage(imageUrl);
+  return embed;
+}
+
+function withRetainedAttachments(message, payload) {
+  const attachments = [...(message.attachments?.values?.() || [])]
+    .filter((attachment) => attachment.id && attachment.name)
+    .map((attachment) => ({
+      id: attachment.id,
+      filename: attachment.name,
+      ...(attachment.description ? { description: attachment.description } : {})
+    }));
+  return attachments.length ? { ...payload, attachments } : payload;
 }
 
 function worldBossAnnouncementDescription(event) {
@@ -853,7 +872,21 @@ async function createEventFromModal(interaction, fields) {
   });
 }
 
-async function createCustomEventFromDraft(interaction, draft) {
+async function createCustomEventFromDraft(interaction, draft, { postChannelId = null } = {}) {
+  const buildImageAttachmentName = draft.buildImageUrl
+    ? draft.buildImageFilename || 'cta-build.png'
+    : null;
+  const customEvent = {
+    eventDay: draft.day,
+    timeRange: draft.timeRange,
+    lootRules: draft.lootRules,
+    consumables: draft.consumables,
+    mountRequirement: draft.mount,
+    slots: draft.slotDefinitions,
+    dpsPool: draft.dpsPool,
+    dpsPolicy: draft.dpsPolicy,
+    buildImageUrl: buildImageAttachmentName ? `attachment://${buildImageAttachmentName}` : null
+  };
   const event = await createEventFromFields(interaction, {
     creatorId: draft.creatorId,
     title: draft.title,
@@ -865,18 +898,13 @@ async function createCustomEventFromDraft(interaction, draft) {
     supportSlots: draft.composition.support,
     dpsSlots: draft.composition.dps,
     contentType: draft.contentType || 'cta',
-    audience: draft.catalog?.length ? 'member' : 'public'
-  });
-  repo.createCustomEventMeta({
-    eventId: event.id,
-    eventDay: draft.day,
-    timeRange: draft.timeRange,
-    lootRules: draft.lootRules,
-    consumables: draft.consumables,
-    mountRequirement: draft.mount,
-    slots: draft.slotDefinitions,
-    dpsPool: draft.dpsPool,
-    dpsPolicy: draft.dpsPolicy
+    audience: draft.catalog?.length ? 'member' : 'public',
+    postChannelId,
+    customEvent,
+    buildImageAttachmentName,
+    files: draft.buildImageUrl
+      ? [{ attachment: draft.buildImageUrl, name: buildImageAttachmentName }]
+      : []
   });
   if (['sheet_limited', 'weapon_declared'].includes(draft.dpsPolicy)) {
     const configured = new Map(draft.slotDefinitions.map((slot) => [`${slot.role}:${slot.index}`, slot]));
@@ -1101,8 +1129,15 @@ async function createEventFromFields(interaction, fields) {
       content: messageContent,
       ...eventPublicationPayload(requestId ? { ...event, status: 'created' } : event, [], channel.id, interaction.client),
       allowedMentions,
+      ...(fields.files?.length ? { files: fields.files } : {}),
       ...(requestId ? { nonce: createHash('sha256').update(requestId).digest('hex').slice(0, 24), enforceNonce: true } : {})
     });
+    if (fields.buildImageAttachmentName) {
+      const attachment = [...(message.attachments?.values?.() || [])]
+        .find((candidate) => candidate.name === fields.buildImageAttachmentName);
+      if (!attachment?.url) throw new Error('A imagem anexada não foi salva na publicação do CTA.');
+      repo.updateCustomEventBuildImageUrl(event.id, attachment.url);
+    }
   } catch (error) {
     if (requestId) {
       console.error(`[EVENTO] Envio de ${event.event_code} não confirmado pelo Discord:`, error);
@@ -1110,6 +1145,11 @@ async function createEventFromFields(interaction, fields) {
     }
     if (fields.customEvent) {
       repo.updateEvent(event.id, { status: 'cancelled', cancel_reason: 'Falha ao publicar o evento no Discord' });
+    }
+    if (message?.delete) {
+      await message.delete().catch((cleanupError) => {
+        console.error(`Falha ao remover a publicação incompleta do evento ${event.event_code}:`, cleanupError);
+      });
     }
     throw error;
   }
@@ -1180,7 +1220,7 @@ async function refreshEventMessage(client, eventId) {
   const message = publication?.message || null;
   if (message) {
     const payload = eventPublicationPayload(event, participants, channel.id, client);
-    await message.edit(payload);
+    await message.edit(withRetainedAttachments(message, payload));
     if (String(event.message_id || '') !== String(message.id) || String(event.message_channel_id || '') !== String(channel.id)) {
       repo.updateEvent(event.id, { message_id: message.id, message_channel_id: channel.id });
     }
@@ -1224,7 +1264,7 @@ async function syncEventPublication(client, eventId, { channelId, content, allow
     ? await currentChannel?.messages?.fetch(event.message_id).catch(() => null)
     : null;
   if (currentMessage && currentChannel?.id === targetChannelId) {
-    await currentMessage.edit(payload);
+    await currentMessage.edit(withRetainedAttachments(currentMessage, payload));
     if (isPingContentChannel(targetChannelId)) {
       await syncPingContentIndex(client, currentChannel).catch((error) => {
         console.error('[EVENTO] Falha ao atualizar o indice do ping-content:', error);
@@ -1244,7 +1284,7 @@ async function syncEventPublication(client, eventId, { channelId, content, allow
   }
   const existingTargetMessage = await findEventPublication(targetChannel, eventId);
   if (existingTargetMessage) {
-    await existingTargetMessage.edit(payload);
+    await existingTargetMessage.edit(withRetainedAttachments(existingTargetMessage, payload));
     await currentMessage?.delete().catch(() => {});
     repo.updateEvent(eventId, { message_id: existingTargetMessage.id, message_channel_id: targetChannel.id });
     await syncAffectedPingContentIndexes(client, currentChannel, targetChannel);
