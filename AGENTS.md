@@ -10,6 +10,13 @@
 - Alterações financeiras devem manter estado, saldo e histórico consistentes e suportar repetição segura. Mantenha as migrações aplicadas imutáveis.
 - Documente falhas operacionais relevantes. Classifique erros esperados e evite suprimir os demais.
 - Integre via pull request com todos os checks obrigatórios aprovados. Produza pacotes a partir de um commit do GitHub, valide o manifesto e confirme a versão efetiva do runtime e as integrações de deploy antes da publicação.
-- Em alterações do Node, atualize juntos `.node-version` e o SHA-256 Linux x64 do release oficial no bootstrap. Valide o ZIP, a instalação estrita, o runtime ativo e os módulos nativos na homologação antes de solicitar deploy.
-- Inspecione a variante do pacote e o identificador do aplicativo antes de enviar à Discloud. A homologação usa snapshot sintético, SQLite próprio e Discord simulado. A publicação do pacote de produção requer push na main e a autorização de deploy continua separada.
-- Deploy, restart e restauração de produção exigem autorização explícita. Em incidentes, preserve o estado antes de qualquer intervenção.
+- Em alterações do Node, atualize juntos `.node-version` e o SHA-256 Linux x64 do release oficial no bootstrap. Valide a instalação estrita, o runtime e os módulos nativos em Linux antes de publicar.
+- Inspecione a variante e o ID de destino do pacote. Publique o release a partir de um commit aprovado da `main`.
+- Em incidentes, preserve o estado antes de intervir.
+
+## Publicação e segurança operacional
+
+- Lucas executa `!backup completo`, guarda os anexos e envia o ZIP de release à Discloud. O Codex prepara e valida o candidato, acompanha o CI e confere `/health` e a função alterada após o envio. Merge, deploy, restart, novos pagamentos e restauração de produção exigem autorização específica. Consulte o fluxo em `DEPLOY.md`.
+- Mantenha somente `notag` rodando. Deixe `notag-hml-8d4a61` desligado entre ensaios. Teste em cópia local sintética por padrão. Use a homologação remota quando a validação depender da Discloud e use navegador ou Discord desktop quando precisar comprovar a interação real alterada.
+- Preserve a persistência e a recuperação de eventos e sessões, a recuperação da revisão e dos relatórios, as transações financeiras, as contas vinculadas e a proteção contra pagamento duplicado. Após erro ou timeout de pagamento, confira o ledger antes de repetir.
+- Preserve o snapshot antes de migrações pendentes, o CSV diário de saldos e os backups existentes. Confira espaço antes de publicar uma migração. O PR #14 e o arquivador automático permanecem pausados e dependem de autorização própria para serem retomados.
