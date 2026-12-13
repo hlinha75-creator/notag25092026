@@ -1,5 +1,10 @@
 # Testes de regressão
 
+## Confirmação de leitura do aviso
+
+- Em `dc44be9`, a confirmação esperava pela edição pública do aviso para responder no Discord. A regressão reproduz essa dependência e simula a recusa da edição.
+- `node --test test/guildTaxNotice.test.js` verifica a confirmação privada antes da atualização do contador e a ausência de segunda gravação ao clicar novamente. A suíte completa, a sintaxe e a verificação do repositório passaram no Windows com Node 22.22.3.
+
 ## Comando `!cta`
 
 - O fluxo publicado no canal de World Boss usa rascunho e serviços de evento existentes; os testes cobrem validação dos 20 slots, horário, imagem geral, publicação e repetição após falha parcial.

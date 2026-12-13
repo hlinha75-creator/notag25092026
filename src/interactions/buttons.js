@@ -618,16 +618,13 @@ async function handleButton(interaction) {
       });
     }
 
+    if (!await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
+
     if (action === 'list') {
-      const count = announcementAcknowledgement.acknowledgementCount(id);
-      await interaction.message.edit({
-        components: announcementAcknowledgement.acknowledgementComponents(id, count)
-      });
       const pages = announcementAcknowledgement.acknowledgementListPages(id);
-      await interaction.reply({
+      await safeEditReply(interaction, {
         content: pages[0],
-        allowedMentions: { parse: [] },
-        flags: MessageFlags.Ephemeral
+        allowedMentions: { parse: [] }
       });
       for (const page of pages.slice(1)) {
         await interaction.followUp({
@@ -636,17 +633,19 @@ async function handleButton(interaction) {
           flags: MessageFlags.Ephemeral
         });
       }
-      return null;
+    } else {
+      const result = announcementAcknowledgement.registerAcknowledgement(id, interaction.user.id);
+      await safeEditReply(interaction, {
+        content: result.added ? 'OK registrado. Obrigado por confirmar!' : 'Seu OK ja estava registrado.'
+      });
     }
 
-    const result = announcementAcknowledgement.registerAcknowledgement(id, interaction.user.id);
-    await interaction.update({
-      components: announcementAcknowledgement.acknowledgementComponents(id, result.count)
+    await interaction.message.edit({
+      components: announcementAcknowledgement.acknowledgementComponents(id)
+    }).catch((error) => {
+      console.warn('Falha ao atualizar contador do aviso:', error.code ?? error.name);
     });
-    return interaction.followUp({
-      content: result.added ? 'OK registrado. Obrigado por confirmar!' : 'Seu OK ja estava registrado.',
-      flags: MessageFlags.Ephemeral
-    });
+    return null;
   }
 
   if (scope === 'custom_event' && action === 'details') {
