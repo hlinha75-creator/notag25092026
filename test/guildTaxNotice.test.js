@@ -10,16 +10,18 @@ const { getDatabase } = require('../src/database/connection');
 const { migrate } = require('../src/database/migrate');
 const ids = require('../src/config/ids');
 const { TAX_NOTICE_KEY, registerAcknowledgement } = require('../src/modules/operations/announcementAcknowledgement.service');
+const { handleButton } = require('../src/interactions/buttons');
+
+after(() => {
+  getDatabase().close();
+  fs.rmSync(tempDir, { recursive: true });
+});
 
 test('publica uma vez e substitui lembretes diários mencionando apenas membros pendentes', async () => {
   const servicePath = require.resolve('../src/modules/operations/guildTaxNotice.service');
   let service = require(servicePath);
   migrate();
   const db = getDatabase();
-  after(() => {
-    db.close();
-    fs.rmSync(tempDir, { recursive: true });
-  });
   const ageState = db.prepare("UPDATE persistent_bot_messages SET updated_at = datetime('now', '-25 hours')");
   const reminders = [];
   const deleted = [];
@@ -81,4 +83,34 @@ test('publica uma vez e substitui lembretes diários mencionando apenas membros 
   await service.handleMessage({ ...message, content: '!pausaravisotaxas' });
   ageState.run();
   await service.processReminders({ channels: { fetch: async () => assert.fail('Aviso pausado') } });
+});
+
+test('confirma em privado mesmo quando o Discord recusa a atualização do contador', async (t) => {
+  const calls = [];
+  t.mock.method(console, 'warn', () => {});
+  const interaction = {
+    customId: `announcement:ack:${TAX_NOTICE_KEY}`,
+    member: { roles: { cache: new Set([ids.roles.member]) } },
+    user: { id: 'player' },
+    async deferReply(options) {
+      assert.equal(options.flags, 64);
+      calls.push('defer');
+      this.deferred = true;
+    },
+    async editReply({ content }) { calls.push(content); },
+    async update() { assert.fail('A confirmação depende da edição pública'); },
+    message: { async edit() {
+      calls.push('counter');
+      throw Object.assign(new Error('Falha simulada'), { code: 50013 });
+    } }
+  };
+  await handleButton(interaction);
+  interaction.deferred = false;
+  await handleButton(interaction);
+  assert.deepEqual(calls, [
+    'defer', 'OK registrado. Obrigado por confirmar!', 'counter',
+    'defer', 'Seu OK ja estava registrado.', 'counter'
+  ]);
+  assert.equal(getDatabase().prepare('SELECT COUNT(*) FROM announcement_acknowledgements WHERE announcement_key = ? AND user_id = ?')
+    .pluck().get(TAX_NOTICE_KEY, 'player'), 1);
 });
