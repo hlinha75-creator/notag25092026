@@ -39,6 +39,39 @@ function send(res, status, body, headers = {}, isProduction = false) {
   res.end(body);
 }
 
+function streamFile(res, status, filePath, headers = {}, isProduction = false, onClose = () => {}) {
+  const source = fs.createReadStream(filePath);
+  res.writeHead(status, { ...securityHeaders(isProduction), ...headers });
+  return new Promise((resolve, reject) => {
+    let finalizing = false;
+    const finalize = (error) => {
+      if (finalizing) return;
+      finalizing = true;
+      const complete = () => {
+        try {
+          onClose();
+          if (error) reject(error);
+          else resolve();
+        } catch (cleanupError) {
+          reject(cleanupError);
+        }
+      };
+      if (source.closed) complete();
+      else source.once('close', complete);
+    };
+    res.once('finish', () => finalize());
+    res.once('close', () => {
+      if (!source.closed) source.destroy();
+      finalize();
+    });
+    source.once('error', (error) => {
+      finalize(error);
+      res.destroy(error);
+    });
+    source.pipe(res);
+  });
+}
+
 function redirect(res, location, headers = {}, isProduction = false) {
   send(res, 302, '', { Location: location, ...headers }, isProduction);
 }
@@ -65,4 +98,4 @@ function serveFile(res, filename, isProduction, cache = 'public, max-age=3600', 
   }, isProduction);
 }
 
-module.exports = { json, redirect, send, serveFile };
+module.exports = { json, redirect, send, serveFile, streamFile };

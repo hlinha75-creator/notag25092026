@@ -538,3 +538,12 @@ A comparação de 316 caminhos identificou 125 diferenças entre produção e ar
 - O entry point contém um registro de `clientReady` e um de `interactionCreate`. Os dois listeners de entrada de membro e os quatro de voz servem a ações distintas. A inspeção identificou sobreposição real entre bootstrap e agendamento no backup diário, com reprodução isolada acima.
 - `package.json` e a dependência de voz exigem Node 22.12 ou posterior. A instalação atual da Discloud foi observada em Node 20.20.2. O candidato usa o seletor documentado `latest`. A versão que o provedor resolve para o aplicativo continua pendente de homologação no provedor.
 - A auditoria do GitHub encontrou zero webhooks no repositório, zero deployments, zero environments e apenas o workflow de CI. A API de instalações negou o token da CLI com HTTP 403. O painel Discloud redirecionou para login. Resta verificar o vínculo do NOTAG e sua branch no painel autenticado.
+
+## 15. Incidente: heap esgotado no backup total — 14/12/2026
+
+- Commit em execução: `f015475fd38cb19a383512ae56a6beca1abdd70a`, Node v22.23.5, pacote com manifesto `652aa7aa8fef74f815137b55ca90795304005a267d97e563974e32b242d82af2`.
+- O processo saiu com código 1 após atingir 246,7 MB de heap num limite de aproximadamente 259 MB. O painel e as interações do Discord ficaram indisponíveis como consequência da queda.
+- O fluxo novo de `/bktotal` mantinha simultaneamente o SQLite, exports duplicados, HTMLs, buffers comprimidos e o ZIP final. A função de HTML ainda carregava todo o histórico de cada membro. O tamanho real do banco torna esse desenho incompatível com a instância de 512 MB.
+- A correção troca a construção em memória por arquivos temporários e ZIP/HTTP por streaming. CSVs e históricos HTML são percorridos por iteradores; a reconciliação mantém somente o acumulador da conta corrente e o resumo final por conta.
+- A fixture de regressão usa banco e diretório temporários, sem credenciais ou dados reais. A versão anterior falhou sob heap de 64 MB; a versão corrigida concluiu um banco sintético de 246.374.400 bytes e produziu ZIP válido.
+- Produção e homologação permaneceram offline durante o diagnóstico. A retomada depende de PR aprovado, pacote validado e autorização específica de deploy/restart.
