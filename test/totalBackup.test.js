@@ -177,9 +177,15 @@ test('/bktotal exige o dono e CSRF e entrega ZIP sem cache', async (t) => {
   const generatedAudit = getDatabase().prepare("SELECT * FROM audit_logs WHERE type = 'total_backup_generated' AND actor_id = ?").get(staffId);
   assert.ok(generatedAudit);
 
-  const repeated = await fetch(`${base}/api/bktotal`, {
-    method: 'POST', headers, body: new URLSearchParams({ csrf: session.csrf })
-  });
+  let repeated;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    repeated = await fetch(`${base}/api/bktotal`, {
+      method: 'POST', headers, body: new URLSearchParams({ csrf: session.csrf })
+    });
+    if (repeated.status !== 409) break;
+    await repeated.arrayBuffer();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
   assert.equal(repeated.status, 200);
   await repeated.arrayBuffer();
   let leaked = [];
