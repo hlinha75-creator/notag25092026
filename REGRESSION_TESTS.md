@@ -123,3 +123,19 @@ Windows, Node.js v22.22.3, SQLite temporário criado pelas migrações e Discord
 - Após a correção, testes focados cobrem parser dos 20 slots, emojis Unicode e personalizados, vagas faltantes/repetidas, horário futuro e duração relativa.
 - A integração verifica publicação em `1526954695938019490`, cópia e persistência da imagem ao atualizar a mensagem, e cancelamento/retentativa segura quando o anexo falha.
 - Fixture SQLite temporária e Discord simulado; nenhum banco ou canal real foi alterado.
+
+## Backup total para migração — 14/12/2026
+
+Windows, Node.js v22.22.3, SQLite temporário criado pelas migrações e Discord simulado. A linha de base foi `f9bdd58b`, então atual em `origin/main`.
+
+- Evidência anterior: `src/web/server.js` não continha `/bktotal`; o backup privado existente entregava quatro relatórios e o SQLite apenas por DM, sem pacote web de todas as tabelas ou HTML por membro.
+- `node --test test/totalBackup.test.js`: 5 testes passaram. A fixture exporta 5.001 lançamentos sem truncamento e valida ZIP, SQLite com `integrity_check`/`foreign_key_check`, todas as tabelas em CSV, HTML por membro, manifesto, SHA-256, reconciliação, neutralização de fórmulas, CSRF, `no-store` e acesso exclusivo do dono.
+- O ensaio de falha parcial confirma a remoção do diretório temporário. A repetição gera outro pacote sem alterar saldo ou ledger. Não há estado pendente a recuperar após reinício.
+- A primeira execução no worktree limpo falhou antes dos testes porque `node_modules` ainda não existia (`better-sqlite3` ausente). `npm ci --engine-strict` instalou o lockfile com Node v22.22.3 e encontrou 0 vulnerabilidades.
+- `npm test`: 238 testes passaram.
+- `npm run test:coverage`: passou; `totalBackup.service.js` ficou com 98,60% de linhas e `zip.js` com 100%.
+- `npm run test:syntax`: 254 arquivos JavaScript passaram.
+- `npm run test:repository`: 332 arquivos rastreados, nenhum arquivo proibido.
+- `npm audit --omit=dev --audit-level=high`: 0 vulnerabilidades.
+- `git diff --check`: passou.
+- Nenhum banco, login, pagamento ou app de produção foi acessado. Merge, deploy, restart e geração com dados reais permanecem fora desta autorização.

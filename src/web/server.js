@@ -23,10 +23,12 @@ const { getCommandIntelligenceData, getMemberIntelligenceData } = require('./com
 const { getPrimeTimeData } = require('./primetime.service');
 const { getRegearData, setRegearStatus } = require('./regear.service');
 const constantPlayersRaffle = require('../modules/giveaways/constantPlayersRaffle.service');
+const audit = require('../modules/audit/audit.repository');
 const { getDatabase } = require('../database/connection');
 const { completeOnboarding, ensureGuestMember, handleOnboardingIssue, onboardingConfigured } = require('./onboarding');
 const { notFoundPage, renderBattleReportPage } = require('./battle-report.service');
 const { getGuildRankings, PERIODS } = require('../modules/albion/guildKillboard.service');
+const { createTotalBackup } = require('./totalBackup.service');
 const {
   JOIN_OAUTH_STATE_COOKIE,
   JOIN_SESSION_COOKIE,
@@ -142,6 +144,12 @@ async function sessionStillAuthorized(client, session) {
   return (await dashboardAccess(client, session)).full;
 }
 
+async function sessionIsGuildOwner(client, session) {
+  if (!session?.id || !client?.guilds) return false;
+  const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId).catch(() => null);
+  return Boolean(guild && guild.ownerId === session.id);
+}
+
 async function sessionCanAccessPingContent(client, session) {
   if (!session || !client?.guilds) return false;
   const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
@@ -190,7 +198,31 @@ function configuredForOAuth() {
 
 function staffReturnDestination(value) {
   if (value === 'pingcontent') return '/pingcontent';
+  if (value === 'bktotal') return '/bktotal';
   return '/dashboard';
+}
+
+function allowedStaffReturn(value) {
+  return ['pingcontent', 'bktotal'].includes(value) ? value : null;
+}
+
+function renderTotalBackupPage(session) {
+  const csrf = String(session?.csrf || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+  return `<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backup total NOTAG</title></head>
+<body><main>
+  <h1>Backup total NOTAG</h1>
+  <p>Gera um snapshot consistente com SQLite, todos os CSVs, relatórios HTML por membro, reconciliação financeira, manifesto e hashes SHA-256.</p>
+  <p><strong>Dados restritos:</strong> o pacote contém informações pessoais e financeiras. Guarde-o fora de pastas públicas.</p>
+  <form method="post" action="/api/bktotal">
+    <input type="hidden" name="csrf" value="${csrf}">
+    <button type="submit">Gerar e baixar backup total</button>
+  </form>
+  <p>A geração pode levar algum tempo conforme o tamanho do banco. O arquivo temporário é removido do servidor ao concluir.</p>
+</main></body></html>`;
 }
 
 async function notifyFameImport(client, session, result) {
@@ -216,6 +248,7 @@ function createRequestHandler(client, options = {}) {
   const isProduction = env.nodeEnv === 'production';
   const secureCookie = isProduction || env.dashboardBaseUrl.startsWith('https://');
   const fetchImpl = options.fetchImpl || fetch;
+  let totalBackupRunning = false;
 
   return async function handleRequest(req, res) {
     const url = new URL(req.url, env.dashboardBaseUrl);
@@ -225,6 +258,44 @@ function createRequestHandler(client, options = {}) {
     const portalSession = readPortalSession(cookies[PORTAL_SESSION_COOKIE], env.dashboardSessionSecret);
 
     try {
+      if (req.method === 'POST' && url.pathname === '/api/bktotal') {
+        if (!session) return json(res, 401, { error: 'Sessão do dono necessária.' }, isProduction);
+        if (!await sessionIsGuildOwner(client, session)) return json(res, 403, { error: 'Somente o dono da guilda pode gerar o backup total.' }, isProduction);
+        const expectedOrigin = new URL(env.dashboardBaseUrl).origin;
+        if (req.headers.origin !== expectedOrigin) return json(res, 403, { error: 'Origem inválida.' }, isProduction);
+        if (!String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded')) {
+          return json(res, 415, { error: 'Formato de formulário inválido.' }, isProduction);
+        }
+        const form = await readFormBody(req);
+        if (!session.csrf || form.get('csrf') !== session.csrf) {
+          return json(res, 403, { error: 'Sua sessão precisa ser renovada. Atualize a página e tente novamente.' }, isProduction);
+        }
+        if (totalBackupRunning) return json(res, 409, { error: 'Outro backup total já está em geração.' }, isProduction);
+
+        totalBackupRunning = true;
+        try {
+          audit.createAuditLog({ type: 'total_backup_requested', actorId: session.id, reason: 'Geração manual pelo /bktotal' });
+          const backup = await createTotalBackup({ db: options.db || getDatabase(), actorId: session.id });
+          audit.createAuditLog({
+            type: 'total_backup_generated', actorId: session.id, reason: 'Backup total gerado com sucesso',
+            metadata: {
+              members: backup.manifest.members,
+              tables: backup.manifest.tables.length,
+              inconsistencies: backup.manifest.reconciliation.inconsistent,
+              sqliteSha256: backup.manifest.sqliteSha256
+            }
+          });
+          return send(res, 200, backup.buffer, {
+            'Cache-Control': 'private, no-store, max-age=0',
+            'Content-Disposition': `attachment; filename="${backup.fileName}"`,
+            'Content-Length': String(backup.buffer.length),
+            'Content-Type': 'application/zip',
+            'Pragma': 'no-cache'
+          }, isProduction);
+        } finally {
+          totalBackupRunning = false;
+        }
+      }
       if (req.method === 'POST' && url.pathname === '/api/join/complete') {
         if (!joinSession) return json(res, 401, { error: 'Sua sessão de entrada expirou. Comece novamente.' }, isProduction);
         const expectedOrigin = new URL(env.dashboardBaseUrl).origin;
@@ -792,6 +863,17 @@ function createRequestHandler(client, options = {}) {
         }
         return serveFile(res, 'dashboard.html', isProduction, 'private, no-store');
       }
+      if (url.pathname === '/bktotal') {
+        if (!session) return redirect(res, '/auth/discord?return=bktotal', {}, isProduction);
+        if (!await sessionIsGuildOwner(client, session)) {
+          return redirect(res, '/?auth=forbidden', { 'Set-Cookie': clearCookie(SESSION_COOKIE, secureCookie) }, isProduction);
+        }
+        return send(res, 200, renderTotalBackupPage(session), {
+          'Cache-Control': 'private, no-store, max-age=0',
+          'Content-Type': 'text/html; charset=utf-8',
+          'Pragma': 'no-cache'
+        }, isProduction);
+      }
       if (url.pathname === '/regear') {
         if (!portalSession && session) {
           const access = await portalAccess(client, session.id);
@@ -936,9 +1018,7 @@ function createRequestHandler(client, options = {}) {
         return serveFile(res, 'member.html', isProduction, 'private, no-store');
       }
       if (url.pathname === '/auth/discord') {
-        const requestedReturn = url.searchParams.get('return') === 'pingcontent'
-          ? url.searchParams.get('return')
-          : cookies[STAFF_RETURN_COOKIE];
+        const requestedReturn = allowedStaffReturn(url.searchParams.get('return')) || allowedStaffReturn(cookies[STAFF_RETURN_COOKIE]);
         const staffDestination = staffReturnDestination(requestedReturn);
         if (session && await sessionCanAccessDashboard(client, session)) return redirect(res, staffDestination, { 'Set-Cookie': clearCookie(STAFF_RETURN_COOKIE, secureCookie) }, isProduction);
         if (portalSession && await sessionCanAccessDashboard(client, portalSession)) {
@@ -962,8 +1042,8 @@ function createRequestHandler(client, options = {}) {
           scope: 'identify',
           state
         });
-        const returnCookie = url.searchParams.get('return') === 'pingcontent'
-          ? cookie(STAFF_RETURN_COOKIE, url.searchParams.get('return'), { maxAge: OAUTH_STATE_MAX_AGE_SECONDS, secure: secureCookie })
+        const returnCookie = allowedStaffReturn(url.searchParams.get('return'))
+          ? cookie(STAFF_RETURN_COOKIE, allowedStaffReturn(url.searchParams.get('return')), { maxAge: OAUTH_STATE_MAX_AGE_SECONDS, secure: secureCookie })
           : clearCookie(STAFF_RETURN_COOKIE, secureCookie);
         return redirect(res, authorizeUrl.toString(), {
           'Set-Cookie': [

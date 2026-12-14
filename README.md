@@ -72,6 +72,7 @@ No VS Code tambem existe uma configuracao de debug chamada `Iniciar bot`.
 
 - A pagina publica abre em `/` e nao expoe dados do banco.
 - O dashboard da staff abre em `/dashboard` apos o login com Discord.
+- O backup total para migração abre em `/bktotal` somente para o dono da guilda e entrega um ZIP privado com SQLite, CSV, HTML, manifesto e hashes.
 - A administracao completa e permitida ao dono do servidor e aos cargos `ADM`, `Staff` e `Tesoureiro`.
 - `Caller` e `Recrutador` podem revisar cadastros sem receber acesso administrativo completo.
 - O dashboard executa operacoes de eventos, saques, registros, membros, importacoes e regear com autenticacao, CSRF e auditoria.

@@ -50,6 +50,10 @@ O bot cria backup:
 
 Tambem existe backup/export de saldos via bot, usado no painel de arquivos e rotinas automaticas.
 
+O `/bktotal`, restrito ao dono da guilda, gera um snapshot SQLite verificado e exports CSV/HTML derivados da mesma cópia. O pacote não limita financeiro ou auditoria aos registros mais recentes e inclui `csv/tabelas/` com todas as tabelas do banco. O temporário é removido mesmo quando a geração falha.
+
+A reconciliação por `discord_id` compara saldo atual, primeiro `before_balance`, soma das movimentações, último `after_balance` e continuidade da cadeia. Divergências são registradas em `csv/inconsistencias.csv` e nunca corrigidas automaticamente.
+
 ## Restore
 
 Comando:
