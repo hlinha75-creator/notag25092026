@@ -114,6 +114,18 @@ Pagamentos, operações financeiras e importações no bot e no painel funcionam
 
 O comando `!backup` entrega CSV e HTML por DM ao dono da guilda. `!backup completo` acrescenta um SQLite verificado da mesma leitura. Ambos preservam o estoque existente.
 
+A rota `/bktotal` oferece ao dono da guilda um pacote único para migração. Depois do login Discord, ela gera sob demanda um ZIP com o SQLite verificado, todas as tabelas em CSV, páginas HTML por membro, reconciliação financeira, manifesto e hashes SHA-256. A rota usa CSRF, não permite cache e remove o arquivo temporário ao concluir ou falhar.
+
+Procedimento seguro:
+
+1. Abra `https://notag.discloud.app/bktotal` com a conta dona da guilda.
+2. Gere o pacote fora de uma janela de pagamentos, quando possível.
+3. Guarde o download em local restrito fora da Discloud.
+4. Confira `SHA256SUMS.txt` e revise `csv/inconsistencias.csv`.
+5. Preserve também o `!backup completo` antes de qualquer corte ou migração.
+
+Gerar o pacote não autoriza restauração, importação no projeto novo, merge ou deploy.
+
 As ferramentas de linha de comando são executadas manualmente. A rotina de restauração mantém a cópia de emergência do banco substituído. Para solicitar um backup manual pela linha de comando:
 
 ```bash
