@@ -1,7 +1,7 @@
 const http = require('node:http');
 const ids = require('../config/ids');
 const env = require('../config/env');
-const { json, redirect, send, serveFile } = require('./httpResponse');
+const { json, redirect, send, serveFile, streamFile } = require('./httpResponse');
 const { publicBuildInfo } = require('../runtime/buildInfo');
 const fame = require('../modules/albion/fame.service');
 const operationalData = require('../modules/albion/operationalData.service');
@@ -273,9 +273,10 @@ function createRequestHandler(client, options = {}) {
         if (totalBackupRunning) return json(res, 409, { error: 'Outro backup total já está em geração.' }, isProduction);
 
         totalBackupRunning = true;
+        let backup;
         try {
           audit.createAuditLog({ type: 'total_backup_requested', actorId: session.id, reason: 'Geração manual pelo /bktotal' });
-          const backup = await createTotalBackup({ db: options.db || getDatabase(), actorId: session.id });
+          backup = await createTotalBackup({ db: options.db || getDatabase(), actorId: session.id });
           audit.createAuditLog({
             type: 'total_backup_generated', actorId: session.id, reason: 'Backup total gerado com sucesso',
             metadata: {
@@ -285,14 +286,15 @@ function createRequestHandler(client, options = {}) {
               sqliteSha256: backup.manifest.sqliteSha256
             }
           });
-          return send(res, 200, backup.buffer, {
+          return await streamFile(res, 200, backup.filePath, {
             'Cache-Control': 'private, no-store, max-age=0',
             'Content-Disposition': `attachment; filename="${backup.fileName}"`,
-            'Content-Length': String(backup.buffer.length),
+            'Content-Length': String(backup.size),
             'Content-Type': 'application/zip',
             'Pragma': 'no-cache'
-          }, isProduction);
+          }, isProduction, backup.cleanup);
         } finally {
+          backup?.cleanup();
           totalBackupRunning = false;
         }
       }
@@ -1313,6 +1315,10 @@ function createRequestHandler(client, options = {}) {
       return send(res, 404, 'Não encontrado.', { 'Content-Type': 'text/plain; charset=utf-8' }, isProduction);
     } catch (error) {
       console.error('[DASHBOARD] Falha ao processar requisição:', error);
+      if (res.headersSent) {
+        res.destroy(error);
+        return;
+      }
       if (url.pathname.startsWith('/api/')) return json(res, 500, { error: 'Não foi possível carregar os dados.' }, isProduction);
       if (url.pathname.startsWith('/join/')) return redirect(res, '/?join=error', {}, isProduction);
       return redirect(res, '/?auth=error', {}, isProduction);

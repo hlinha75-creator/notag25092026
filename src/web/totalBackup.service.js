@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createZip } = require('../utils/zip');
+const { createZipFile } = require('../utils/zip');
 const { verifySnapshot } = require('../database/backup');
 
 const CORE_EXPORTS = [
@@ -30,50 +30,79 @@ async function createTotalBackup({ db, actorId, now = new Date() }) {
   if (!db?.backup) throw new Error('Banco SQLite indisponível para o backup total.');
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-bktotal-'));
   const snapshotPath = path.join(tempDir, 'notag-snapshot.sqlite');
+  const packageDir = path.join(tempDir, 'package');
+  const zipPath = path.join(tempDir, 'notag-backup-total.zip');
   let snapshot;
+  let completed = false;
 
   try {
     await db.backup(snapshotPath);
     verifySnapshot(snapshotPath);
     snapshot = new Database(snapshotPath, { readonly: true, fileMustExist: true });
     snapshot.pragma('query_only = ON');
-    const result = buildPackage(snapshot, fs.readFileSync(snapshotPath), { actorId, now });
-    return result;
+    const result = buildPackageFiles(snapshot, snapshotPath, packageDir, { actorId, now });
+    snapshot.close();
+    snapshot = null;
+    const archive = await createZipFile(result.entries, zipPath, { createdAt: now });
+    completed = true;
+    let cleaned = false;
+    return {
+      cleanup: () => {
+        if (cleaned) return;
+        cleaned = true;
+        fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      },
+      fileName: result.fileName,
+      filePath: zipPath,
+      manifest: result.manifest,
+      size: archive.size
+    };
   } finally {
     if (snapshot) snapshot.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    if (!completed) fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
-function buildPackage(db, sqliteBuffer, { actorId, now }) {
+function buildPackageFiles(db, snapshotPath, packageDir, { actorId, now }) {
   const generatedAt = now.toISOString();
   const stamp = generatedAt.replace(/[:.]/g, '-');
+  fs.mkdirSync(packageDir, { recursive: true });
   const entries = [];
   const tables = listTables(db);
   const tableSummary = [];
+  const tableFiles = new Map();
 
   for (const table of tables) {
-    const rows = tableRows(db, table);
     const columns = tableColumns(db, table);
-    entries.push(fileEntry(`csv/tabelas/${table}.csv`, toCsv(rows, columns)));
-    tableSummary.push({ table, rows: rows.length, columns });
+    const name = `csv/tabelas/${table}.csv`;
+    const filePath = packagePath(packageDir, name);
+    writeTableCsv(db, table, columns, filePath);
+    entries.push({ name, path: filePath });
+    tableFiles.set(table, filePath);
+    tableSummary.push({ table, rows: tableRowCount(db, table), columns });
   }
 
   for (const [exportName, table] of CORE_EXPORTS) {
     if (!tables.includes(table)) continue;
-    entries.push(fileEntry(`csv/${exportName}.csv`, toCsv(tableRows(db, table), tableColumns(db, table))));
+    const name = `csv/${exportName}.csv`;
+    const filePath = packagePath(packageDir, name);
+    fs.copyFileSync(tableFiles.get(table), filePath);
+    entries.push({ name, path: filePath });
   }
 
   const reconciliation = reconcileBalances(db);
-  entries.push(fileEntry('csv/reconciliacao_saldos.csv', toCsv(reconciliation.rows, reconciliation.columns)));
-  entries.push(fileEntry('csv/inconsistencias.csv', toCsv(reconciliation.inconsistencies, reconciliation.columns)));
+  addPackageFile(entries, packageDir, 'csv/reconciliacao_saldos.csv', toCsv(reconciliation.rows, reconciliation.columns));
+  addPackageFile(entries, packageDir, 'csv/inconsistencias.csv', toCsv(reconciliation.inconsistencies, reconciliation.columns));
 
   const members = memberSummaries(db, reconciliation.rows);
   for (const member of members) {
-    entries.push(fileEntry(`html/membros/${safePart(member.discord_id)}.html`, renderMemberHtml(db, member, generatedAt)));
+    const name = `html/membros/${safePart(member.discord_id)}.html`;
+    const filePath = packagePath(packageDir, name);
+    writeMemberHtml(db, member, generatedAt, filePath);
+    entries.push({ name, path: filePath });
   }
-  entries.push(fileEntry('html/index.html', renderIndexHtml(members, reconciliation, tableSummary, generatedAt)));
-  entries.push({ name: 'sqlite/notag-snapshot.sqlite', data: sqliteBuffer });
+  addPackageFile(entries, packageDir, 'html/index.html', renderIndexHtml(members, reconciliation, tableSummary, generatedAt));
+  entries.push({ name: 'sqlite/notag-snapshot.sqlite', path: snapshotPath });
 
   const manifest = {
     format: 'notag-total-backup',
@@ -88,22 +117,68 @@ function buildPackage(db, sqliteBuffer, { actorId, now }) {
       checked: reconciliation.rows.length,
       inconsistent: reconciliation.inconsistencies.length
     },
-    sqliteSha256: sha256(sqliteBuffer)
+    sqliteSha256: sha256File(snapshotPath)
   };
-  entries.push(fileEntry('manifesto.json', `${JSON.stringify(manifest, null, 2)}\n`));
-  entries.push(fileEntry('LEIA-ME.txt', readmeText(manifest)));
+  addPackageFile(entries, packageDir, 'manifesto.json', `${JSON.stringify(manifest, null, 2)}\n`);
+  addPackageFile(entries, packageDir, 'LEIA-ME.txt', readmeText(manifest));
 
   const hashes = entries
-    .map((entry) => `${sha256(bufferOf(entry.data))}  ${entry.name}`)
+    .map((entry) => `${sha256File(entry.path)}  ${entry.name}`)
     .sort()
     .join('\n');
-  entries.push(fileEntry('SHA256SUMS.txt', `${hashes}\n`));
+  addPackageFile(entries, packageDir, 'SHA256SUMS.txt', `${hashes}\n`);
 
   return {
-    buffer: createZip(entries, { createdAt: now }),
+    entries,
     fileName: `notag-backup-total-${stamp}.zip`,
     manifest
   };
+}
+
+function packagePath(packageDir, name) {
+  const filePath = path.join(packageDir, ...name.split('/'));
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  return filePath;
+}
+
+function addPackageFile(entries, packageDir, name, data) {
+  const filePath = packagePath(packageDir, name);
+  fs.writeFileSync(filePath, data);
+  entries.push({ name, path: filePath });
+  return filePath;
+}
+
+function writeTableCsv(db, table, columns, filePath) {
+  const descriptor = fs.openSync(filePath, 'wx');
+  try {
+    fs.writeSync(descriptor, `\uFEFF${columns.map(csvCell).join(',')}\r\n`);
+    const rows = db.prepare(`SELECT * FROM ${quoteIdentifier(table)}`).iterate();
+    for (const row of rows) {
+      fs.writeSync(descriptor, `${columns.map((column) => csvCell(displayValue(row[column]))).join(',')}\r\n`);
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+function tableRowCount(db, table) {
+  return Number(db.prepare(`SELECT COUNT(*) AS total FROM ${quoteIdentifier(table)}`).get().total || 0);
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  const descriptor = fs.openSync(filePath, 'r');
+  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    let bytesRead;
+    do {
+      bytesRead = fs.readSync(descriptor, chunk, 0, chunk.length, null);
+      if (bytesRead) hash.update(chunk.subarray(0, bytesRead));
+    } while (bytesRead);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  return hash.digest('hex');
 }
 
 function listTables(db) {
@@ -131,50 +206,74 @@ function tableColumns(db, table) {
 }
 
 function reconcileBalances(db) {
-  const balances = tableExists(db, 'balances') ? tableRows(db, 'balances') : [];
-  const transactions = tableExists(db, 'balance_transactions')
-    ? db.prepare('SELECT * FROM balance_transactions ORDER BY user_id, id').all()
-    : [];
-  const byUser = new Map();
-  for (const row of transactions) {
-    if (!byUser.has(String(row.user_id))) byUser.set(String(row.user_id), []);
-    byUser.get(String(row.user_id)).push(row);
-  }
-  const current = new Map(balances.map((row) => [String(row.discord_id), Number(row.balance || 0)]));
-  const ids = new Set([...current.keys(), ...byUser.keys()]);
-  const rows = [...ids].sort().map((discordId) => {
-    const ledger = byUser.get(discordId) || [];
-    const balance = current.get(discordId) ?? 0;
-    let chainValid = true;
-    for (let index = 0; index < ledger.length; index += 1) {
-      const item = ledger[index];
-      if (Number(item.after_balance) !== Number(item.before_balance) + Number(item.amount)) chainValid = false;
-      if (index > 0 && Number(item.before_balance) !== Number(ledger[index - 1].after_balance)) chainValid = false;
+  const current = new Map();
+  if (tableExists(db, 'balances')) {
+    for (const row of db.prepare('SELECT discord_id, balance FROM balances').iterate()) {
+      current.set(String(row.discord_id), Number(row.balance || 0));
     }
-    const opening = ledger.length ? Number(ledger[0].before_balance) : null;
-    const movement = ledger.reduce((total, row) => total + Number(row.amount || 0), 0);
-    const derived = opening == null ? null : opening + movement;
-    const lastAfter = ledger.length ? Number(ledger.at(-1).after_balance) : null;
-    const issues = [];
-    if (!ledger.length && balance !== 0) issues.push('saldo_sem_ledger');
-    if (lastAfter != null && lastAfter !== balance) issues.push('saldo_diferente_ultimo_after');
-    if (derived != null && derived !== balance) issues.push('saldo_diferente_calculo');
-    if (!chainValid) issues.push('cadeia_quebrada');
-    return {
-      discord_id: discordId,
-      saldo_atual: balance,
-      transacoes: ledger.length,
-      saldo_abertura: opening ?? '',
-      soma_movimentos: movement,
-      saldo_calculado: derived ?? '',
-      ultimo_after_balance: lastAfter ?? '',
-      cadeia_valida: chainValid ? 'sim' : 'nao',
-      status: issues.length ? 'inconsistente' : 'ok',
-      problemas: issues.join('|')
-    };
-  });
+  }
+  const summaries = new Map();
+  if (tableExists(db, 'balance_transactions')) {
+    let active = null;
+    for (const item of db.prepare(`
+      SELECT user_id, amount, before_balance, after_balance
+      FROM balance_transactions ORDER BY user_id, id
+    `).iterate()) {
+      const discordId = String(item.user_id);
+      if (!active || active.discordId !== discordId) {
+        if (active) summaries.set(active.discordId, active);
+        active = {
+          discordId,
+          count: 0,
+          opening: Number(item.before_balance),
+          movement: 0,
+          lastAfter: null,
+          chainValid: true
+        };
+      }
+      const before = Number(item.before_balance);
+      const after = Number(item.after_balance);
+      const amount = Number(item.amount || 0);
+      if (after !== before + amount) active.chainValid = false;
+      if (active.count > 0 && before !== active.lastAfter) active.chainValid = false;
+      active.count += 1;
+      active.movement += amount;
+      active.lastAfter = after;
+    }
+    if (active) summaries.set(active.discordId, active);
+  }
+  const ids = new Set([...current.keys(), ...summaries.keys()]);
+  const rows = [...ids].sort().map((discordId) => reconciliationRow(
+    discordId,
+    current.get(discordId) ?? 0,
+    summaries.get(discordId)
+  ));
   const columns = ['discord_id', 'saldo_atual', 'transacoes', 'saldo_abertura', 'soma_movimentos', 'saldo_calculado', 'ultimo_after_balance', 'cadeia_valida', 'status', 'problemas'];
   return { rows, inconsistencies: rows.filter((row) => row.status !== 'ok'), columns };
+}
+
+function reconciliationRow(discordId, balance, summary) {
+  const opening = summary?.opening ?? null;
+  const movement = summary?.movement ?? 0;
+  const derived = opening == null ? null : opening + movement;
+  const lastAfter = summary?.lastAfter ?? null;
+  const issues = [];
+  if (!summary && balance !== 0) issues.push('saldo_sem_ledger');
+  if (lastAfter != null && lastAfter !== balance) issues.push('saldo_diferente_ultimo_after');
+  if (derived != null && derived !== balance) issues.push('saldo_diferente_calculo');
+  if (summary && !summary.chainValid) issues.push('cadeia_quebrada');
+  return {
+    discord_id: discordId,
+    saldo_atual: balance,
+    transacoes: summary?.count ?? 0,
+    saldo_abertura: opening ?? '',
+    soma_movimentos: movement,
+    saldo_calculado: derived ?? '',
+    ultimo_after_balance: lastAfter ?? '',
+    cadeia_valida: summary?.chainValid === false ? 'nao' : 'sim',
+    status: issues.length ? 'inconsistente' : 'ok',
+    problemas: issues.join('|')
+  };
 }
 
 function memberSummaries(db, reconciliationRows) {
@@ -215,7 +314,7 @@ function memberName(user, fallback) {
   return user?.albion_name || user?.discord_name || fallback;
 }
 
-function memberData(db, memberId) {
+function memberSections(db, memberId) {
   const sections = [];
   addSection(db, sections, 'Transações financeiras', 'balance_transactions', 'user_id = ?', [memberId], 'id');
   addSection(db, sections, 'Saques', 'withdraw_requests', 'user_id = ?', [memberId], 'id');
@@ -224,11 +323,12 @@ function memberData(db, memberId) {
   if (tableExists(db, 'event_participants') && tableExists(db, 'events')) {
     sections.push({
       title: 'Participações em eventos',
-      rows: db.prepare(`
+      statement: db.prepare(`
         SELECT ep.*, e.event_code, e.title AS event_title, e.status AS event_status
         FROM event_participants ep LEFT JOIN events e ON e.id = ep.event_id
         WHERE ep.discord_id = ? ORDER BY ep.event_id
-      `).all(memberId)
+      `),
+      params: [memberId]
     });
   }
   addSection(db, sections, 'Sessões de voz', 'voice_sessions', 'discord_id = ?', [memberId], 'id');
@@ -244,7 +344,11 @@ function addSection(db, sections, title, table, where, params, orderColumn) {
   const required = [...where.matchAll(/\b([a-z_]+)\s*=/gi)].map((match) => match[1]);
   if (required.some((column) => !columns.has(column))) return;
   const order = columns.has(orderColumn) ? ` ORDER BY ${quoteIdentifier(orderColumn)}` : '';
-  sections.push({ title, rows: db.prepare(`SELECT * FROM ${quoteIdentifier(table)} WHERE ${where}${order}`).all(...params) });
+  sections.push({
+    title,
+    statement: db.prepare(`SELECT * FROM ${quoteIdentifier(table)} WHERE ${where}${order}`),
+    params
+  });
 }
 
 function renderIndexHtml(members, reconciliation, tables, generatedAt) {
@@ -260,26 +364,51 @@ function renderIndexHtml(members, reconciliation, tables, generatedAt) {
     <table><thead><tr><th>Membro</th><th>Discord</th><th>Discord ID</th><th>Saldo</th><th>Transações</th><th>Reconciliação</th></tr></thead><tbody>${rows}</tbody></table>`);
 }
 
-function renderMemberHtml(db, member, generatedAt) {
-  const sections = memberData(db, member.discord_id).map((section) => `
-    <section><h2>${escapeHtml(section.title)} (${section.rows.length})</h2>${renderRows(section.rows)}</section>`).join('');
-  return htmlDocument(member.albion_name || member.discord_name || member.discord_id, `
-    <p><a href="../index.html">← Voltar ao índice</a></p>
-    <h1>${escapeHtml(member.albion_name || member.discord_name || member.discord_id)}</h1>
-    <dl><dt>Discord</dt><dd>${escapeHtml(member.discord_name || '-')}</dd><dt>Discord ID</dt><dd><code>${escapeHtml(member.discord_id)}</code></dd><dt>Saldo atual</dt><dd>${formatInteger(member.saldo_atual)} prata</dd><dt>Gerado em</dt><dd>${escapeHtml(generatedAt)}</dd></dl>
-    ${sections}`);
+function writeMemberHtml(db, member, generatedAt, filePath) {
+  const descriptor = fs.openSync(filePath, 'wx');
+  const title = member.albion_name || member.discord_name || member.discord_id;
+  try {
+    fs.writeSync(descriptor, htmlDocumentStart(title));
+    fs.writeSync(descriptor, `
+      <p><a href="../index.html">← Voltar ao índice</a></p>
+      <h1>${escapeHtml(title)}</h1>
+      <dl><dt>Discord</dt><dd>${escapeHtml(member.discord_name || '-')}</dd><dt>Discord ID</dt><dd><code>${escapeHtml(member.discord_id)}</code></dd><dt>Saldo atual</dt><dd>${formatInteger(member.saldo_atual)} prata</dd><dt>Gerado em</dt><dd>${escapeHtml(generatedAt)}</dd></dl>`);
+    for (const section of memberSections(db, member.discord_id)) {
+      fs.writeSync(descriptor, `<section><h2>${escapeHtml(section.title)}</h2>`);
+      writeHtmlRows(descriptor, section.statement, section.params);
+      fs.writeSync(descriptor, '</section>');
+    }
+    fs.writeSync(descriptor, '</main></body></html>');
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
-function renderRows(rows) {
-  if (!rows.length) return '<p>Nenhum registro.</p>';
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  return `<div class="table-wrap"><table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((column) => `<td>${escapeHtml(displayValue(row[column]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+function writeHtmlRows(descriptor, statement, params) {
+  const columns = statement.columns().map((column) => column.name);
+  const iterator = statement.iterate(...params)[Symbol.iterator]();
+  let current = iterator.next();
+  if (current.done) {
+    fs.writeSync(descriptor, '<p>Nenhum registro.</p>');
+    return;
+  }
+  fs.writeSync(descriptor, `<div class="table-wrap"><table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>`);
+  while (!current.done) {
+    const row = current.value;
+    fs.writeSync(descriptor, `<tr>${columns.map((column) => `<td>${escapeHtml(displayValue(row[column]))}</td>`).join('')}</tr>`);
+    current = iterator.next();
+  }
+  fs.writeSync(descriptor, '</tbody></table></div>');
 }
 
 function htmlDocument(title, body) {
+  return `${htmlDocumentStart(title)}${body}</main></body></html>`;
+}
+
+function htmlDocumentStart(title) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>
     body{font-family:system-ui,sans-serif;margin:24px;color:#17202a;background:#f5f7fa}main{max-width:1400px;margin:auto;background:#fff;padding:24px;border-radius:10px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #d8dee8;padding:7px;text-align:left;vertical-align:top}th{background:#eef2f7;position:sticky;top:0}.table-wrap{overflow:auto;max-height:720px}.number{text-align:right;font-variant-numeric:tabular-nums}.metrics{padding:12px;background:#eef6ff;border-radius:6px;margin:16px 0}code{overflow-wrap:anywhere}dt{font-weight:700}dd{margin:0 0 8px}
-  </style></head><body><main>${body}</main></body></html>`;
+  </style></head><body><main>`;
 }
 
 function toCsv(rows, columns) {
@@ -314,18 +443,6 @@ function safePart(value) {
   return String(value || 'sem-id').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'sem-id';
 }
 
-function sha256(value) {
-  return crypto.createHash('sha256').update(value).digest('hex');
-}
-
-function bufferOf(value) {
-  return Buffer.isBuffer(value) ? value : Buffer.from(String(value ?? ''), 'utf8');
-}
-
-function fileEntry(name, data) {
-  return { name, data: bufferOf(data) };
-}
-
 function readmeText(manifest) {
   return [
     'BACKUP TOTAL NOTAG',
@@ -349,7 +466,6 @@ function readmeText(manifest) {
 }
 
 module.exports = {
-  buildPackage,
   createTotalBackup,
   reconcileBalances,
   toCsv

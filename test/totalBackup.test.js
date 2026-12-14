@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'notag-total-backup-test-'));
@@ -24,7 +25,7 @@ const { readZipEntries } = require('../src/utils/zip');
 
 migrate();
 
-test('backup total exporta mais de 5.000 logs, HTML, SQLite, manifesto e hashes', async () => {
+test('backup total exporta mais de 5.000 logs, HTML, SQLite, manifesto e hashes', async (t) => {
   const db = getDatabase();
   db.prepare(`
     INSERT INTO users (discord_id, discord_name, albion_name, registration_status)
@@ -46,9 +47,13 @@ test('backup total exporta mais de 5.000 logs, HTML, SQLite, manifesto e hashes'
     actorId: 'backup-staff',
     now: new Date('2026-12-14T15:30:00.000Z')
   });
-  const entries = readZipEntries(result.buffer);
+  t.after(result.cleanup);
+  const archive = fs.readFileSync(result.filePath);
+  const entries = readZipEntries(archive);
 
-  assert.equal(result.buffer.subarray(0, 2).toString('ascii'), 'PK');
+  assert.equal(result.buffer, undefined);
+  assert.equal(result.size, archive.length);
+  assert.equal(archive.subarray(0, 2).toString('ascii'), 'PK');
   assert.ok(entries.has('sqlite/notag-snapshot.sqlite'));
   assert.ok(entries.has('csv/transacoes_financeiras.csv'));
   assert.ok(entries.has('csv/tabelas/balance_transactions.csv'));
@@ -66,6 +71,21 @@ test('backup total exporta mais de 5.000 logs, HTML, SQLite, manifesto e hashes'
   assert.doesNotMatch(entries.get('html/index.html').toString('utf8'), /<script>/);
   assert.equal(entries.get('sqlite/notag-snapshot.sqlite').subarray(0, 15).toString('ascii'), 'SQLite format 3');
   assert.match(entries.get('SHA256SUMS.txt').toString('utf8'), /sqlite\/notag-snapshot\.sqlite/);
+});
+
+test('backup acima de 200 MB termina com heap de 64 MB sem materializar o ZIP em memória', () => {
+  const fixture = path.join(__dirname, 'fixtures', 'totalBackupLarge.fixture.js');
+  const result = spawnSync(process.execPath, ['--max-old-space-size=64', fixture], {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+    timeout: 120_000
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const report = JSON.parse(result.stdout.trim());
+  assert.ok(report.databaseBytes > 100 * 1024 * 1024, JSON.stringify(report));
+  assert.ok(report.archiveBytes > 0, JSON.stringify(report));
+  assert.equal(report.signature, 'PK');
 });
 
 test('reconciliação sinaliza saldo divergente e cadeia financeira quebrada', () => {
@@ -143,6 +163,7 @@ test('/bktotal exige o dono e CSRF e entrega ZIP sem cache', async (t) => {
   });
   assert.equal(rejected.status, 403);
 
+  const tempBefore = new Set(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('notag-bktotal-')));
   const response = await fetch(`${base}/api/bktotal`, {
     method: 'POST', headers, body: new URLSearchParams({ csrf: session.csrf })
   });
@@ -156,10 +177,26 @@ test('/bktotal exige o dono e CSRF e entrega ZIP sem cache', async (t) => {
   const generatedAudit = getDatabase().prepare("SELECT * FROM audit_logs WHERE type = 'total_backup_generated' AND actor_id = ?").get(staffId);
   assert.ok(generatedAudit);
 
-  const repeated = await fetch(`${base}/api/bktotal`, {
-    method: 'POST', headers, body: new URLSearchParams({ csrf: session.csrf })
-  });
+  let repeated;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    repeated = await fetch(`${base}/api/bktotal`, {
+      method: 'POST', headers, body: new URLSearchParams({ csrf: session.csrf })
+    });
+    if (repeated.status !== 409) break;
+    await repeated.arrayBuffer();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
   assert.equal(repeated.status, 200);
+  await repeated.arrayBuffer();
+  let leaked = [];
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    leaked = fs.readdirSync(os.tmpdir())
+      .filter((name) => name.startsWith('notag-bktotal-'))
+      .filter((name) => !tempBefore.has(name));
+    if (!leaked.length) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(leaked, []);
   assert.equal(getDatabase().prepare("SELECT balance FROM balances WHERE discord_id = 'backup-member'").get().balance, 9999);
   assert.equal(getDatabase().prepare("SELECT COUNT(*) AS count FROM balance_transactions WHERE user_id = 'backup-member'").get().count, 5001);
 });

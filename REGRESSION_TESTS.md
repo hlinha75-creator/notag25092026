@@ -1,5 +1,16 @@
 # Testes de regressão
 
+## Backup total sem estouro de memória — 14/12/2026
+
+- Evidência de produção no commit `f015475fd38cb19a383512ae56a6beca1abdd70a`: o runtime iniciou com Node v22.23.5 e caiu 92 segundos depois com `Ineffective mark-compacts near heap limit`, heap de 246,7 MB e limite de aproximadamente 259 MB. O app `notag` terminou com código 1; o SQLite não foi alterado durante o diagnóstico.
+- Causa raiz: `/bktotal` carregava o snapshot inteiro, todas as tabelas, os CSVs, os relatórios HTML, os dados comprimidos e o ZIP final simultaneamente em memória. Históricos extensos de um único membro também eram materializados por inteiro para gerar sua página HTML.
+- Correção: tabelas e HTMLs passam a ser escritos incrementalmente em arquivos temporários; o ZIP é comprimido sequencialmente para disco; a resposta HTTP transmite o arquivo e remove o diretório temporário após conclusão, desconexão ou falha. A reconciliação financeira percorre o ledger por iterador e mantém apenas um resumo por conta.
+- Falha anterior: a fixture isolada `test/fixtures/totalBackupLarge.fixture.js`, executada com `--max-old-space-size=64`, encerrava a implementação de `f015475` com `JavaScript heap out of memory` ao exportar histórico vinculado a um membro.
+- Aprovação corrigida: `node --test test/totalBackup.test.js` gera e valida um SQLite sintético de 246.374.400 bytes sob heap de 64 MB, preserva SQLite/CSV/HTML/manifesto/hashes, cobre falha parcial e confirma o download autenticado sem cache.
+- Windows com Node v22.22.3: `npm test` aprovou 239/239 testes; `npm run test:syntax` aprovou 255 arquivos; `npm run test:repository` aprovou 333 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou. O teste HTTP repete a geração e confirma a remoção dos diretórios temporários.
+- `node scripts/packageDiscloud.js` e `node scripts/verifyArtifact.js` aprovaram localmente as variantes `release` e `homologation`, com identidade do commit e manifesto conferidas.
+- Nenhum restart, deploy, restauração ou acesso ao SQLite de produção foi realizado durante a correção.
+
 ## Confirmação de leitura do aviso
 
 - Em `dc44be9`, a confirmação esperava pela edição pública do aviso para responder no Discord. A regressão reproduz essa dependência e simula a recusa da edição.
