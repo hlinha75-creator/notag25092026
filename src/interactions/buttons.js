@@ -1060,8 +1060,9 @@ async function handleButton(interaction) {
         return interaction.reply({ content: 'Somente eventos que ainda nao foram iniciados podem ser editados.', flags: MessageFlags.Ephemeral });
       }
       const customMeta = eventsRepo.getCustomEventMeta(eventId);
+      const personalized = event.content_type === 'personalized';
       const fixedComposition = Boolean(
-        eventsRepo.getRaidAvalonEventMeta(eventId)
+        personalized || eventsRepo.getRaidAvalonEventMeta(eventId)
         || eventsRepo.getWorldBossEventMeta(eventId)
         || eventsRepo.getVisualEventBuildMeta(eventId)
       );
@@ -1072,7 +1073,7 @@ async function handleButton(interaction) {
         if (!fixedComposition) {
           buttons.push(new ButtonBuilder().setCustomId(`event:edit_slots:${eventId}:main`).setLabel('Vagas').setStyle(ButtonStyle.Secondary));
         }
-        if (customMeta) {
+        if (customMeta && !personalized) {
           buttons.push(
             new ButtonBuilder().setCustomId(`event:edit_custom_details:${eventId}:main`).setLabel('Requisitos').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`event:edit_custom_names:${eventId}:main`).setLabel('Armas / funcoes').setStyle(ButtonStyle.Secondary)
@@ -1087,13 +1088,13 @@ async function handleButton(interaction) {
       if (action === 'edit_info') {
         const raidMeta = eventsRepo.getRaidAvalonEventMeta(eventId);
         const inputs = [
-          editTextInput('title', 'Titulo', event.title, { maxLength: 80 }),
-          editTextInput('location', raidMeta ? 'We mass from' : 'Local', event.location, { required: Boolean(customMeta), maxLength: 100 }),
+          editTextInput('title', 'Titulo', event.title, { maxLength: personalized ? 100 : 80 }),
+          editTextInput('location', raidMeta ? 'We mass from' : 'Local', event.location, { required: Boolean(customMeta) && !personalized, maxLength: 100 }),
           editTextInput(
             'description',
             raidMeta ? 'Observacao' : 'Build ou descricao',
             raidMeta ? events.raidObservationText(event.description) : event.description,
-            { required: false, style: TextInputStyle.Paragraph, maxLength: 500 }
+            { required: false, style: TextInputStyle.Paragraph, maxLength: personalized ? 1000 : 500 }
           )
         ];
         inputs.splice(2, 0, editTextInput('scheduledTime', 'Data e hora (UTC)', event.scheduled_time, { required: Boolean(customMeta), maxLength: 80 }));

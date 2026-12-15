@@ -19,6 +19,7 @@ module.exports = {
     createEvent: '1481397653316178022',
     participate: '1481397657065754797',
     pingContent: '1515475884193222767',
+    agenda: '1545083230955507862',
     worldBoss: '1526954695938019490',
     worldBossBuilds: '1526970793261666398',
     outpostBuilds: process.env.OUTPOST_BUILDS_CHANNEL_ID || '1538938316177547304',

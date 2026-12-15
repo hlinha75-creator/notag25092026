@@ -1,5 +1,19 @@
 # Testes de regressão
 
+## Índice de contents ativos — 15/12/2026
+
+- Estado diagnosticado no commit `3bee5ce541c8ff9f5a91cf7a19d6784b8f0e0752`, branch `codex/personalizado-agenda`, com árvore inicialmente limpa. A constante `pingContentAutoIndexEnabled = false`, presente desde o commit raiz `d285a06`, fazia todas as sincronizações retornarem antes de consultar os eventos.
+- Falha anterior: `node --test test/pingContentIndex.test.js` com Node v22.22.3 e SQLite temporário falhou em `0 !== 1`, pois a prévia não enviou nem editou a mensagem apesar de haver evento `created` publicado no canal.
+- A fixture usa somente SQLite temporário e Discord simulado. Ela cobre duas sincronizações concorrentes sem duplicação, vínculo persistido reutilizado após reinicialização lógica, falha parcial de edição seguida de retentativa e exclusão manual da publicação. `test/personalizedEvents.test.js` confirma o fluxo real de publicação e a presença do evento no índice.
+- A correção remove o bloqueio global, serializa as atualizações, reconcilia o índice no startup e o atualiza após `messageDelete`. Nenhum banco, canal, credencial ou processo de produção foi acessado.
+- Windows com Node v22.22.3: `npm test` e `npm run test:coverage` aprovaram 241/241 testes; cobertura global de 58,26% de linhas, 72,85% de branches e 65,67% de funções. `npm run test:syntax` aprovou 259 arquivos JavaScript; `npm run test:repository` aprovou 337 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou.
+
+## Eventos personalizados e Agenda
+
+- Base anterior `eb7d885`: o painel publicava apenas o botão `panel:create_event` para abrir os modelos e o esquema terminava na migração 98. O catálogo por servidor, o seletor de vagas personalizadas e a publicação resumida na Agenda ainda não existiam.
+- `node --test test/personalizedEvents.test.js test/phase4Contracts.test.js` usa Discord simulado e SQLite temporário. Cobre a atualização idempotente do painel, seleção repetida da mesma arma, inscrição e recusa de vaga ocupada, publicação única em `ping-content`, inclusão de evento de outro fluxo, retirada de evento cancelado e recuperação da Agenda após uma resposta perdida.
+- Windows com Node 22.22.3: `npm test` aprovou 241 testes e `npm run test:syntax` aprovou 259 arquivos. A migração 99 é aditiva. O ZIP da base anterior é uma reversão de código e o SQLite recente deve ser preservado.
+
 ## Backup total sem estouro de memória — 14/12/2026
 
 - Evidência de produção no commit `f015475fd38cb19a383512ae56a6beca1abdd70a`: o runtime iniciou com Node v22.23.5 e caiu 92 segundos depois com `Ineffective mark-compacts near heap limit`, heap de 246,7 MB e limite de aproximadamente 259 MB. O app `notag` terminou com código 1; o SQLite não foi alterado durante o diagnóstico.

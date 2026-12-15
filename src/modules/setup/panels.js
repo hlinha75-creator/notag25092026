@@ -45,6 +45,7 @@ const panels = [
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('panel:create_event').setLabel('Criar Evento').setEmoji('➕').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('personalized:menu').setLabel('Personalizado').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setLabel('Criar pelo site').setEmoji('🌐').setURL(visualEventUrl).setStyle(ButtonStyle.Link),
         new ButtonBuilder().setLabel('Planilha de composições').setEmoji('📋').setURL(COMPOSITION_SHEET_URL).setStyle(ButtonStyle.Link)
       )
@@ -114,10 +115,11 @@ const disabledPanelChannelIds = [
   ids.channels.pveCareer
 ].filter(Boolean);
 
-async function upsertSetupPanels(client) {
+async function upsertSetupPanels(client, { only = null } = {}) {
   const db = getDatabase();
   const results = [];
   for (const panel of panels) {
+    if (only && panel.type !== only) continue;
     const channel = await client.channels.fetch(panel.channelId).catch(() => null);
     if (!channel?.isTextBased() || !channel.messages) {
       results.push({ type: panel.type, channelId: panel.channelId, ok: false, error: 'canal não encontrado ou incompatível' });
@@ -133,7 +135,15 @@ async function upsertSetupPanels(client) {
       }
     }
 
-    let message = previous ? await targetChannel.messages.fetch(previous.message_id).catch(() => null) : null;
+    let message = previous ? await targetChannel.messages.fetch(previous.message_id).catch((error) => {
+      if (only && error.code !== 10008) throw error;
+      return null;
+    }) : null;
+    if (!message && only === 'create_event') {
+      const recent = await targetChannel.messages.fetch({ limit: 100 });
+      message = [...recent.values()].find((candidate) => candidate.author?.id === client.user?.id
+        && candidate.components.some((row) => row.components.some((component) => component.customId === 'panel:create_event')));
+    }
     try {
       const payload = panel.dynamic
         ? await panel.dynamic(channel.guild)
@@ -158,6 +168,7 @@ async function upsertSetupPanels(client) {
       });
     }
   }
+  if (only) return results;
   await deleteDisabledSetupPanels(client, db);
   results.push(...await eventNotificationPreferences.upsertQuestionPanels(client));
   return results;

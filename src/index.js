@@ -35,6 +35,8 @@ const missions = require('./modules/missions/missions.service');
 const wtb = require('./modules/marketplace/wtb.service');
 const contentPreview = require('./modules/events/contentPreview.service');
 const retiredContent = require('./modules/setup/retiredContent.service');
+const { upsertSetupPanels } = require('./modules/setup/panels');
+const { syncAgenda } = require('./modules/events/eventAgenda.service');
 const { syncGuestChannelPermissions } = require('./modules/setup/guestChannelPermissions');
 const { registerDiscordListeners } = require('./interactions/discordListeners');
 const { startWebServer } = require('./web/server');
@@ -164,8 +166,19 @@ client.once('clientReady', () => {
     })
     .catch((error) => console.error('Falha ao reconciliar mensagens de eventos:', error));
   const recurringEventsTask = backgroundTask(() => processRecurringEvents(client), 'Falha ao processar séries de eventos:');
+  const agendaTask = backgroundTask(async () => {
+    await events.recoverPersonalizedPublications(client);
+    await events.syncPingContentIndex(client);
+    await syncAgenda(client);
+  }, 'Falha ao sincronizar a agenda de eventos:');
   void runTasks([
     recurringEventsTask,
+    agendaTask,
+    backgroundTask(async () => {
+      if (!client.guilds.cache.has(ids.guildId)) return;
+      const [result] = await upsertSetupPanels(client, { only: 'create_event' });
+      if (!result?.ok) throw new Error(result?.error || 'Painel Criar Evento indisponível.');
+    }, 'Falha ao atualizar o painel Criar Evento:'),
     recurring.expiredReviews,
     recurring.inactiveEventVoice,
     backgroundTask(() => retiredContent.removeRetiredOneTimeContent(client), 'Falha ao remover campanha e anúncio de temporada antigos:'),
@@ -193,7 +206,7 @@ client.once('clientReady', () => {
 
   scheduleTaskGroups([
     { intervalMs: 5 * 60_000, tasks: [recurring.guildTaxReminder] },
-    { intervalMs: 60_000, tasks: [recurringEventsTask] },
+    { intervalMs: 60_000, tasks: [recurringEventsTask, agendaTask] },
     {
       intervalMs: 60000,
       tasks: [
