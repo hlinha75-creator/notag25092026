@@ -1,5 +1,13 @@
 # Testes de regressão
 
+## Índice de contents ativos — 15/12/2026
+
+- Estado diagnosticado no commit `3bee5ce541c8ff9f5a91cf7a19d6784b8f0e0752`, branch `codex/personalizado-agenda`, com árvore inicialmente limpa. A constante `pingContentAutoIndexEnabled = false`, presente desde o commit raiz `d285a06`, fazia todas as sincronizações retornarem antes de consultar os eventos.
+- Falha anterior: `node --test test/pingContentIndex.test.js` com Node v22.22.3 e SQLite temporário falhou em `0 !== 1`, pois a prévia não enviou nem editou a mensagem apesar de haver evento `created` publicado no canal.
+- A fixture usa somente SQLite temporário e Discord simulado. Ela cobre duas sincronizações concorrentes sem duplicação, vínculo persistido reutilizado após reinicialização lógica, falha parcial de edição seguida de retentativa e exclusão manual da publicação. `test/personalizedEvents.test.js` confirma o fluxo real de publicação e a presença do evento no índice.
+- A correção remove o bloqueio global, serializa as atualizações, reconcilia o índice no startup e o atualiza após `messageDelete`. Nenhum banco, canal, credencial ou processo de produção foi acessado.
+- Windows com Node v22.22.3: `npm test` e `npm run test:coverage` aprovaram 241/241 testes; cobertura global de 58,26% de linhas, 72,85% de branches e 65,67% de funções. `npm run test:syntax` aprovou 259 arquivos JavaScript; `npm run test:repository` aprovou 337 arquivos rastreados; `npm audit --omit=dev --audit-level=high` encontrou 0 vulnerabilidades; `git diff --check` passou.
+
 ## Eventos personalizados e Agenda
 
 - Base anterior `eb7d885`: o painel publicava apenas o botão `panel:create_event` para abrir os modelos e o esquema terminava na migração 98. O catálogo por servidor, o seletor de vagas personalizadas e a publicação resumida na Agenda ainda não existiam.

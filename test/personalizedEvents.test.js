@@ -121,12 +121,14 @@ test('painel Personalizado publica uma vez no ping-content e a Agenda resume eve
   await act(publish, options);
   await act(publish, options);
   const event = repo.listInteractiveEvents()[0];
-  assert.equal(ping.sent, 1);
+  assert.equal(ping.sent, 2);
   assert.equal(create.sent, 1);
   assert.equal(event.message_channel_id, ids.channels.pingContent);
   assert.equal(event.dps_slots, 2);
   assert.deepEqual(repo.listCustomEventSlots(event.id).map((slot) => slot.slot_label), ['Incubus', 'Incubus']);
   const publication = ping.messagesById.get(event.message_id);
+  const index = [...ping.messagesById.values()].find((message) => message.id !== event.message_id);
+  assert.match(index.embeds[0].description, /DG 8\.2/);
   assert.equal(publication.embeds[0].image.url, 'https://example.invalid/build.png');
   assert.match(publication.embeds[0].fields[0].value, /Incubus — Disponível/);
   assert.match((await act(`personalized:join:${event.id}`, { values: ['2'], user: member })).payload.content, /confirmada/);

@@ -52,7 +52,7 @@ const lootReviewCorrectionDraftLifetimeMs = 10 * 60 * 1000;
 const lootReviewCorrectionDrafts = createExpiringStore({ ttlMs: lootReviewCorrectionDraftLifetimeMs });
 let inactiveEventVoiceCleanupPromise = null;
 const pingContentIndexMessageKey = 'ping-content:event-index';
-const pingContentAutoIndexEnabled = false;
+let pingContentIndexSyncPromise = null;
 const emojiRefs = {
   role: {
     tank: { name: 'Tank', id: '1517095771659436153' },
@@ -1429,8 +1429,7 @@ function pingContentIndexStatus(event, activeCount, totalSlots) {
   return '\u{1F7E1} Aguardando';
 }
 
-async function syncPingContentIndex(client, providedChannel = null) {
-  if (!pingContentAutoIndexEnabled) return null;
+async function performPingContentIndexSync(client, providedChannel = null) {
   if (!ids.channels.pingContent) return null;
   let channel = providedChannel && isPingContentChannel(providedChannel.id) ? providedChannel : null;
   if (!channel && typeof client?.channels?.fetch === 'function') {
@@ -1460,6 +1459,19 @@ async function syncPingContentIndex(client, providedChannel = null) {
     await message.pin('Indice automatico dos contents ativos').catch(() => {});
   }
   return message;
+}
+
+async function syncPingContentIndex(client, providedChannel = null) {
+  const previous = pingContentIndexSyncPromise;
+  const run = (previous || Promise.resolve())
+    .catch(() => {})
+    .then(() => performPingContentIndexSync(client, providedChannel));
+  pingContentIndexSyncPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (pingContentIndexSyncPromise === run) pingContentIndexSyncPromise = null;
+  }
 }
 
 async function syncAffectedPingContentIndexes(client, ...channels) {
@@ -2647,6 +2659,11 @@ async function handleEventPublicationDeleted(message) {
       messageId
     }
   });
+  if (isPingContentChannel(channelId)) {
+    await syncPingContentIndex(message.client, message.channel).catch((error) => {
+      console.error('[EVENTO] Falha ao atualizar o indice apos exclusao de publicacao:', error);
+    });
+  }
   return event;
 }
 

@@ -168,6 +168,7 @@ client.once('clientReady', () => {
   const recurringEventsTask = backgroundTask(() => processRecurringEvents(client), 'Falha ao processar séries de eventos:');
   const agendaTask = backgroundTask(async () => {
     await events.recoverPersonalizedPublications(client);
+    await events.syncPingContentIndex(client);
     await syncAgenda(client);
   }, 'Falha ao sincronizar a agenda de eventos:');
   void runTasks([

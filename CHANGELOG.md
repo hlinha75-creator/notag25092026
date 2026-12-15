@@ -1,5 +1,10 @@
 # Changelog
 
+## Correção do índice de contents ativos
+
+- O índice fixado de `ping-content` volta a listar eventos publicados e é reconciliado na inicialização do bot.
+- Atualizações concorrentes reutilizam uma única mensagem. Exclusões manuais de publicações também retiram o evento do índice.
+
 ## Correção do formulário de CTA
 
 - O formulário de loot e requisitos usa a mesma regra para exibir e ler o estoque de armas de DPS. As políticas sem esse campo e as composições sem DPS voltam a avançar para a escolha de armas.
