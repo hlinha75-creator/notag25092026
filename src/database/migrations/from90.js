@@ -183,5 +183,30 @@ module.exports = [
     up(db) {
       db.exec('ALTER TABLE custom_events ADD COLUMN build_image_url TEXT');
     }
+  },
+  {
+    version: 99,
+    name: 'personalized_event_catalog',
+    up(db) {
+      db.exec(`
+        CREATE TABLE personalized_weapons (
+          id INTEGER PRIMARY KEY,
+          guild_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          name_key TEXT NOT NULL,
+          emoji_id TEXT,
+          image_url TEXT,
+          UNIQUE (guild_id, name_key)
+        );
+        CREATE TABLE personalized_templates (
+          id INTEGER PRIMARY KEY,
+          guild_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          name_key TEXT NOT NULL,
+          weapons_json TEXT NOT NULL,
+          UNIQUE (guild_id, name_key)
+        );
+      `);
+    }
   }
 ];

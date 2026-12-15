@@ -24,6 +24,10 @@ function getEvent(id) {
   return getDatabase().prepare('SELECT * FROM events WHERE id = ?').get(id);
 }
 
+function listUnconfirmedPersonalizedEvents() {
+  return getDatabase().prepare("SELECT * FROM events WHERE content_type = 'personalized' AND status = 'publishing'").all();
+}
+
 function getEventCreationRequest(requestId, creatorId, guildId) {
   return getDatabase().prepare(`
     SELECT e.* FROM event_creation_requests r JOIN events e ON e.id = r.event_id
@@ -1141,6 +1145,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  listUnconfirmedPersonalizedEvents,
   sumApprovedEventTax,
   assertEventTemplateRevision,
   getSavedEventTemplate,

@@ -99,14 +99,17 @@ test('migrações agrupadas mantêm ordem, nomes e registros já aplicados', () 
   const db = getDatabase();
   const readApplied = () => db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version').all();
   const applied = readApplied();
-  const versions = Array.from({ length: 98 }, (_, index) => index + 1).filter((version) => ![87, 89].includes(version));
+  const versions = Array.from({ length: 99 }, (_, index) => index + 1).filter((version) => ![87, 89].includes(version));
   assert.deepEqual(applied.map((row) => row.version), versions);
-  assert.equal(applied.at(-6).name, 'finance_ledger_idempotency');
-  assert.equal(applied.at(-5).name, 'quick_event_publication');
-  assert.equal(applied.at(-4).name, 'event_template_favorite_time');
-  assert.equal(applied.at(-3).name, 'event_and_template_edit_revisions');
-  assert.equal(applied.at(-2).name, 'recurring_event_series');
-  assert.equal(applied.at(-1).name, 'custom_event_build_image');
+  assert.deepEqual(applied.filter((row) => row.version >= 93).map((row) => row.name), [
+    'finance_ledger_idempotency',
+    'quick_event_publication',
+    'event_template_favorite_time',
+    'event_and_template_edit_revisions',
+    'recurring_event_series',
+    'custom_event_build_image',
+    'personalized_event_catalog'
+  ]);
   assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'require_balance_transaction_idempotency'").get());
   migrate();
   assert.deepEqual(readApplied(), applied);

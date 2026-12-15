@@ -262,7 +262,8 @@ async function handleModal(interaction) {
     if (!acknowledged) return null;
 
     if (interaction.customId.startsWith('event:edit_info_modal:')) {
-      const title = fieldOrDefault(interaction, 'title', '').slice(0, 80);
+      const personalized = event.content_type === 'personalized';
+      const title = fieldOrDefault(interaction, 'title', '').slice(0, personalized ? 100 : 80);
       if (!title) throw new Error('Informe o titulo do evento.');
       const customMeta = eventsRepo.getCustomEventMeta(eventId);
       const typedScheduledTime = fieldOrDefault(interaction, 'scheduledTime', '').slice(0, 80);
@@ -278,7 +279,7 @@ async function handleModal(interaction) {
           scheduled_time: customMeta && typedScheduledTime
             ? customEventWizard.normalizeCtaDateTime(typedScheduledTime)
             : typedScheduledTime || null,
-          description: fieldOrDefault(interaction, 'description', '').slice(0, 500)
+          description: fieldOrDefault(interaction, 'description', '').slice(0, personalized ? 1000 : 500)
         }
       });
       return safeEditReply(interaction, { content: `Evento ${event.event_code} atualizado. Os participantes foram mantidos.` });

@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { fetchEventMessageChannel, findEventPublication, findStoredEventPublication } = require('./eventPublication');
+const { escapeLabel } = require('./personalizedCatalog');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
@@ -8,7 +9,8 @@ const {
   ChannelType,
   EmbedBuilder,
   OverwriteType,
-  PermissionFlagsBits
+  PermissionFlagsBits,
+  StringSelectMenuBuilder
 } = require('discord.js');
 const ids = require('../../config/ids');
 const { transaction } = require('../../database/connection');
@@ -336,6 +338,7 @@ const raidDefaultObservation = 'Se tem duvida ou precisa de build vem 30 min ced
 const legacyRaidDescriptionPattern = /^Raid Avalon Full\s*\|\s*DG\s+.+\s*\|\s*Build\s+.+$/i;
 
 function eventEmbed(event, participants = [], options = {}) {
+  if (event.content_type === 'personalized') return personalizedEventEmbed(event, participants);
   const count = (role) => participants.filter((p) => p.role === role && !p.is_spectator && !p.is_paused).length;
   const elapsed = event.started_at ? formatDuration(Math.floor((Date.now() - Date.parse(event.started_at)) / 1000)) : '0m';
   const raidMeta = repo.getRaidAvalonEventMeta(event.id);
@@ -757,6 +760,30 @@ function runningParticipantsSummary(participants) {
   return visible.join('\n');
 }
 
+function personalizedEventEmbed(event, participants) {
+  const slots = repo.listCustomEventSlots(event.id);
+  const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused)
+    .map((member) => [member.custom_slot_index, member.discord_id]));
+  const start = parseAlbionEventTime(event.scheduled_time);
+  const when = start ? `<t:${Math.floor(start.getTime() / 1000)}:R>` : '';
+  const status = event.status === 'running' ? 'Em andamento'
+    : event.status === 'created' ? 'Aguardando…' : 'Encerrado';
+  const image = repo.getCustomEventMeta(event.id)?.build_image_url;
+  const lines = slots.map((slot) => {
+    const emoji = slot.emoji_id && slot.emoji_name ? `<:${slot.emoji_name}:${slot.emoji_id}> ` : '';
+    const user = active.get(slot.slot_index);
+    return `${emoji}${escapeLabel(slot.slot_label)} — ${user ? `<@${user}>` : 'Disponível'}`;
+  });
+  const embed = new EmbedBuilder().setTitle(event.title)
+    .setDescription([
+      `**${when} (${active.size}/${slots.length}) ${status}**`,
+      event.description?.slice(0, 1000), image && `[Builds](${image})`
+    ].filter((line) => line != null).join('\n'))
+    .addFields(embedLinesFields('Vagas', lines, 'Nenhuma vaga.'));
+  if (image) embed.setImage(image);
+  return embed;
+}
+
 function eventComponents(event, options = {}) {
   if (!['created', 'running'].includes(event.status)) return [];
 
@@ -848,6 +875,26 @@ function eventComponents(event, options = {}) {
     ];
 
   rows.push(new ActionRowBuilder().addComponents(buttons));
+  if (event.content_type === 'personalized') {
+    const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
+      .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => ({
+        label: `${slot.slot_index}. ${slot.slot_label}`,
+        value: String(slot.slot_index)
+      })));
+    rows[0] = new ActionRowBuilder().addComponents(select);
+    if (event.status === 'running') {
+      rows[1] = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`event:manage_players:${event.id}:main`).setLabel('Gerenciar jogadores').setStyle(ButtonStyle.Secondary)
+      );
+      const controls = rows.at(-1).components.filter((button) => !button.data.custom_id.startsWith('event:auto_join:'));
+      rows[rows.length - 1] = new ActionRowBuilder().addComponents(controls);
+    }
+    if (repo.listCustomEventSlots(event.id).some((slot) => slot.build_url)) {
+      rows.splice(1, 0, new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`personalized:icons:${event.id}`).setLabel('Ver ícones das armas').setStyle(ButtonStyle.Secondary)
+      ));
+    }
+  }
   return filterEventManagementComponents(rows, options.viewerCanManage);
 }
 
@@ -1103,7 +1150,7 @@ async function createEventFromFields(interaction, fields) {
     });
     if (fields.customEvent) repo.createCustomEventMeta({ ...fields.customEvent, eventId: created.id });
     if (requestId) {
-      repo.createVisualEventBuildMeta({ ...fields.visualEvent, eventId: created.id });
+      if (fields.visualEvent) repo.createVisualEventBuildMeta({ ...fields.visualEvent, eventId: created.id });
       repo.recordEventCreationRequest(requestId, created.id, interaction.guildId);
       return {
         event: repo.updateEvent(created.id, { status: 'publishing', message_channel_id: channel.id }),
@@ -1140,6 +1187,10 @@ async function createEventFromFields(interaction, fields) {
     }
   } catch (error) {
     if (requestId) {
+      if (fields.contentType === 'personalized' && [10003, 50001, 50013, 50035].includes(error.code)) {
+        repo.updateEvent(event.id, { status: 'cancelled', cancel_reason: 'Publicação recusada pelo Discord' });
+        throw error;
+      }
       console.error(`[EVENTO] Envio de ${event.event_code} não confirmado pelo Discord:`, error);
       return recoverQuickEventPublication(interaction, event, channel);
     }
@@ -1181,6 +1232,14 @@ async function recoverQuickEventPublication(interaction, event, channel = null) 
   const botId = interaction.client.user?.id;
   const message = botId && await findEventPublication(channel, event.id, botId);
   return message ? finalizeQuickEventPublication(interaction, event, channel, message) : repo.getEvent(event.id);
+}
+
+async function recoverPersonalizedPublications(client) {
+  if (!client.guilds.cache.has(ids.guildId)) return;
+  const guild = client.guilds.cache.get(ids.guildId);
+  for (const event of repo.listUnconfirmedPersonalizedEvents()) {
+    await recoverQuickEventPublication({ client, guild }, event);
+  }
 }
 
 async function finalizeQuickEventPublication(interaction, event, channel, message) {
@@ -1496,7 +1555,7 @@ function recordEventEdit(actorId, event, updated) {
 function validateEventSlotPatch(eventId, patch) {
   const event = repo.getEvent(eventId);
   if (!event) throw new Error('Evento nao encontrado.');
-  if (repo.getRaidAvalonEventMeta(eventId) || repo.getWorldBossEventMeta(eventId)) {
+  if (event.content_type === 'personalized' || repo.getRaidAvalonEventMeta(eventId) || repo.getWorldBossEventMeta(eventId)) {
     throw new Error('A composicao deste tipo de evento e fixa. Edite somente as informacoes.');
   }
 
@@ -3965,6 +4024,7 @@ module.exports = {
   cleanupExpiredReviewChannels,
   createPostEventReviewSpace,
   createEventFromFields,
+  recoverPersonalizedPublications,
   createEventFromModal,
   createCustomEventFromDraft,
   createGroupDungeonFromDraft,
