@@ -593,6 +593,12 @@ Interface de eventos:
 - Discord nao tem botao amarelo nativo, entao Suporte usa emoji amarelo em botao cinza;
 - ao iniciar evento, a sala de voz usa o titulo do evento como nome.
 - o painel de criar evento possui a opcao `Personalizado`;
+- o painel `Personalizado` por template mantém um catálogo compartilhado de armas e templates para quem possui permissão de criar eventos;
+- cada arma pode ter emoji do servidor e imagem simultaneamente; o bot reconcilia emoji recriado por nome normalizado e pede escolha quando houver ambiguidade;
+- templates registram função e arma por vaga, aceitam até 25 vagas e preservam templates antigos como DPS;
+- a criação por template aceita tempo relativo ou data/hora UTC, mantém o rascunho por quatro horas e exige prévia privada antes de publicar;
+- imagens gerais e de armas são baixadas com limite, validadas e enviadas como anexo ao Discord; páginas que informam `og:image` podem ser utilizadas;
+- armas em uso não podem ser excluídas antes de serem retiradas dos templates; excluir template não altera eventos já publicados;
 - evento personalizado usa um assistente em etapas: dados basicos, loot/requisitos e composicao;
 - dados basicos do personalizado: titulo, horario inicial/final, dia, descricao e composicao Tank/Healer/Suporte/DPS;
 - requisitos do personalizado: regra de loot, consumiveis e montaria;

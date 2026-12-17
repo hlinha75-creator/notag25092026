@@ -1,5 +1,13 @@
 # Changelog
 
+## Personalizado completo
+
+- Armas agora podem manter emoji e imagem ao mesmo tempo. Emojis removidos ou recriados são reconciliados por ID e nome normalizado; correspondências ambíguas pedem escolha antes da publicação.
+- Templates compartilhados passam a registrar função e arma por vaga e podem ser editados, duplicados, reordenados e excluídos. O catálogo permite editar e excluir armas sem quebrar templates dependentes.
+- A criação aceita tempo relativo ou data/hora UTC, preserva o rascunho por quatro horas e mostra uma prévia privada antes da confirmação.
+- Imagens externas são validadas, limitadas a 8 MB e anexadas à mensagem. Links de página com `og:image` também são aceitos; falhas são apresentadas antes de criar o evento.
+- A migração aditiva 100 preserva os templates antigos como DPS e acrescenta nome do emoji, revisão de template e rascunhos persistentes.
+
 ## Correção do índice de contents ativos
 
 - O índice fixado de `ping-content` volta a listar eventos publicados e é reconciliado na inicialização do bot.
