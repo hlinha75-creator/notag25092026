@@ -99,7 +99,7 @@ test('migrações agrupadas mantêm ordem, nomes e registros já aplicados', () 
   const db = getDatabase();
   const readApplied = () => db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version').all();
   const applied = readApplied();
-  const versions = Array.from({ length: 99 }, (_, index) => index + 1).filter((version) => ![87, 89].includes(version));
+  const versions = Array.from({ length: 100 }, (_, index) => index + 1).filter((version) => ![87, 89].includes(version));
   assert.deepEqual(applied.map((row) => row.version), versions);
   assert.deepEqual(applied.filter((row) => row.version >= 93).map((row) => row.name), [
     'finance_ledger_idempotency',
@@ -108,7 +108,8 @@ test('migrações agrupadas mantêm ordem, nomes e registros já aplicados', () 
     'event_and_template_edit_revisions',
     'recurring_event_series',
     'custom_event_build_image',
-    'personalized_event_catalog'
+    'personalized_event_catalog',
+    'personalized_catalog_completion'
   ]);
   assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'require_balance_transaction_idempotency'").get());
   migrate();

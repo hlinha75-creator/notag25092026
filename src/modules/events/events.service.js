@@ -763,7 +763,7 @@ function runningParticipantsSummary(participants) {
 function personalizedEventEmbed(event, participants) {
   const slots = repo.listCustomEventSlots(event.id);
   const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused)
-    .map((member) => [member.custom_slot_index, member.discord_id]));
+    .map((member) => [`${member.role}:${member.custom_slot_index}`, member.discord_id]));
   const start = parseAlbionEventTime(event.scheduled_time);
   const when = start ? `<t:${Math.floor(start.getTime() / 1000)}:R>` : '';
   const status = event.status === 'running' ? 'Em andamento'
@@ -771,8 +771,8 @@ function personalizedEventEmbed(event, participants) {
   const image = repo.getCustomEventMeta(event.id)?.build_image_url;
   const lines = slots.map((slot) => {
     const emoji = slot.emoji_id && slot.emoji_name ? `<:${slot.emoji_name}:${slot.emoji_id}> ` : '';
-    const user = active.get(slot.slot_index);
-    return `${emoji}${escapeLabel(slot.slot_label)} — ${user ? `<@${user}>` : 'Disponível'}`;
+    const user = active.get(`${slot.role}:${slot.slot_index}`);
+    return `${emoji}${roleButtonLabel(slot.role)} · ${escapeLabel(slot.slot_label)} — ${user ? `<@${user}>` : 'Disponível'}`;
   });
   const embed = new EmbedBuilder().setTitle(event.title)
     .setDescription([
@@ -878,8 +878,9 @@ function eventComponents(event, options = {}) {
   if (event.content_type === 'personalized') {
     const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
       .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => ({
-        label: `${slot.slot_index}. ${slot.slot_label}`,
-        value: String(slot.slot_index)
+        label: `${roleButtonLabel(slot.role)} · ${slot.slot_label}`.slice(0, 100),
+        value: `${slot.role}:${slot.slot_index}`,
+        ...(slot.emoji_id ? { emoji: { id: slot.emoji_id, name: slot.emoji_name || 'arma' } } : {})
       })));
     rows[0] = new ActionRowBuilder().addComponents(select);
     if (event.status === 'running') {
@@ -1242,6 +1243,15 @@ async function recoverPersonalizedPublications(client) {
   }
 }
 
+function finalizeCustomEventImageAttachment(eventId, message) {
+  const meta = repo.getCustomEventMeta(eventId);
+  const attachmentName = String(meta?.build_image_url || '').match(/^attachment:\/\/(.+)$/)?.[1];
+  if (!attachmentName) return;
+  const attachment = [...(message?.attachments?.values?.() || [])]
+    .find((candidate) => candidate.name === attachmentName);
+  if (attachment?.url) repo.updateCustomEventBuildImageUrl(eventId, attachment.url);
+}
+
 async function finalizeQuickEventPublication(interaction, event, channel, message) {
   const published = transaction(() => {
     const current = repo.getEvent(event.id);
@@ -1256,6 +1266,7 @@ async function finalizeQuickEventPublication(interaction, event, channel, messag
     });
     return updated;
   })();
+  finalizeCustomEventImageAttachment(event.id, message);
   if (!published) return repo.getEvent(event.id);
   if (isPingContentChannel(channel.id)) {
     await syncPingContentIndex(interaction.client, channel).catch((error) => {

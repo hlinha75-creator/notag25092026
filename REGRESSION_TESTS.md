@@ -1,5 +1,13 @@
 # Testes de regressão
 
+## Painel Personalizado completo — 17/12/2026
+
+- Diagnóstico iniciado no commit `a83dcb9dad4a737a2e0591d7888c1c5043491350`, branch `codex/personalizado-completo`. A implementação anterior salvava somente `emoji_id`, descartava emoji e imagem mutuamente e aceitava qualquer URL HTTPS sem validar o conteúdo. O teste anterior aprovava `https://example.invalid/build.png` e verificava apenas o nome `Incubus`, portanto não detectava a publicação sem emoji nem a imagem recusada pelo Discord.
+- A migração aditiva 100 mantém migrações aplicadas imutáveis, converte templates antigos em leitura compatível como DPS e adiciona `emoji_name`, revisão otimista e rascunhos persistentes por quatro horas.
+- `test/personalizedEvents.test.js` usa somente SQLite temporário, Discord simulado e respostas HTTP sintéticas. Cobre funções por vaga, emoji por ID e nome parecido, ambiguidade, imagem direta e `og:image`, bloqueio de rede privada, catálogo e templates, revisão concorrente, dependências, compatibilidade antiga, expiração/reabertura do rascunho, resposta perdida após envio e repetição sem duplicar.
+- Durante o teste de falha parcial, a resposta perdida depois do envio revelou que `build_image_url` permanecia em `attachment://...`. A finalização agora recupera o anexo já aceito e grava a URL efetiva do CDN antes de concluir a publicação.
+- Windows, Node v22.22.3: `node --test test/personalizedEvents.test.js test/phase4Contracts.test.js` aprovou 10/10; `npm test` aprovou 244/244; `npm run test:syntax` aprovou 260 arquivos rastreados antes da inclusão do novo serviço de imagem, que também passou em `node --check`. As checagens finais de sintaxe e repositório devem ser repetidas no commit candidato.
+
 ## Índice de contents ativos — 15/12/2026
 
 - Estado diagnosticado no commit `3bee5ce541c8ff9f5a91cf7a19d6784b8f0e0752`, branch `codex/personalizado-agenda`, com árvore inicialmente limpa. A constante `pingContentAutoIndexEnabled = false`, presente desde o commit raiz `d285a06`, fazia todas as sincronizações retornarem antes de consultar os eventos.

@@ -208,5 +208,23 @@ module.exports = [
         );
       `);
     }
+  },
+  {
+    version: 100,
+    name: 'personalized_catalog_completion',
+    up(db) {
+      db.exec(`
+        ALTER TABLE personalized_weapons ADD COLUMN emoji_name TEXT;
+        ALTER TABLE personalized_templates ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE personalized_drafts (
+          id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL,
+          guild_id TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          expires_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_personalized_drafts_expires ON personalized_drafts(expires_at);
+      `);
+    }
   }
 ];
