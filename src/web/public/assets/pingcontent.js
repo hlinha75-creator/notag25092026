@@ -150,7 +150,7 @@ function dpsPoolGroup(info) {
 function slotCard(slot) {
   const weapon = weaponById(slot.itemId);
   const key = `${slot.role}:${slot.index}`;
-  const flexible = bySlot() && slot.role === 'dps';
+  const flexible = bySlot();
   const emptyLabel = flexible ? 'Membro escolhe a arma' : 'Escolher arma';
   return `<article class="slot-card" data-slot-key="${key}">
     <button class="slot-select" type="button" data-pick-slot="${key}">
@@ -284,7 +284,7 @@ function validateStep(step) {
   }
   if (step === 2) {
     if (!state.slots.length) return showError('Adicione pelo menos uma vaga à composição.');
-    const missing = state.slots.find((slot) => slot.role !== 'dps' && !slot.itemId);
+    const missing = bySlot() ? null : state.slots.find((slot) => slot.role !== 'dps' && !slot.itemId);
     if (missing) return showError(`Escolha a arma de ${roleInfo[missing.role].label} ${missing.index}.`);
     if (state.counts.dps > 0 && !bySlot()) {
       const active = activeDpsPool();
@@ -314,7 +314,7 @@ function renderPreview() {
     }
     const lines = state.slots.filter((slot) => slot.role === role).map((slot) => {
       const weapon = weaponById(slot.itemId);
-      return `<div class="preview-slot">${weapon ? `<img src="${escapeHtml(itemImage(slot.itemId))}" alt="">` : ''}<span>${info.emoji} <b>${escapeHtml(info.label)}${state.counts[role] > 1 ? ` ${slot.index}` : ''}</b> — ${escapeHtml(weaponName(weapon) || (role === 'dps' ? 'Membro escolhe a arma' : 'Arma pendente'))} ${slot.note ? `· ${escapeHtml(slot.note)}` : ''}</span><i>${escapeHtml(bySlot() && slot.memberId?.trim() || 'Livre')}</i></div>`;
+      return `<div class="preview-slot">${weapon ? `<img src="${escapeHtml(itemImage(slot.itemId))}" alt="">` : ''}<span>${info.emoji} <b>${escapeHtml(info.label)}${state.counts[role] > 1 ? ` ${slot.index}` : ''}</b> — ${escapeHtml(weaponName(weapon) || (bySlot() ? 'Membro escolhe a arma' : 'Arma pendente'))} ${slot.note ? `· ${escapeHtml(slot.note)}` : ''}</span><i>${escapeHtml(bySlot() && slot.memberId?.trim() || 'Livre')}</i></div>`;
     }).join('');
     return `<p class="preview-role">${info.emoji} ${escapeHtml(info.label)}</p>${lines}`;
   }).join('');
@@ -695,8 +695,9 @@ document.querySelector('#slot-groups').addEventListener('click', (event) => {
   if (freeButton) {
     const slot = state.slots.find(({ role, index }) => `${role}:${index}` === freeButton.dataset.freeSlot);
     if (!slot) return;
+    if (slot.memberId?.trim()) return showError('Remova o membro inicial para deixar a escolha da arma na inscrição.');
     slot.itemId = null;
-    slot.memberId = '';
+    clearError();
     renderSlots();
     return saveDraft();
   }

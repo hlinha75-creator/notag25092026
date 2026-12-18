@@ -79,7 +79,7 @@ function parseSlots(value, bySlot = false) {
     if (memberId && members.has(memberId)) throw actionError('Um membro só pode ocupar uma vaga.');
     if (memberId && !weapon) throw actionError('Defina uma arma fixa para cada membro já inscrito.');
     if (memberId) members.add(memberId);
-    if (role !== 'dps' && !weapon) throw actionError(`Escolha uma arma válida para ${role} ${index}.`);
+    if (!bySlot && role !== 'dps' && !weapon) throw actionError(`Escolha uma arma válida para ${role} ${index}.`);
     if (weapon && !familyRuleForRole(role, weapon.familyKey).allowed) {
       throw actionError(`${weapon.familyLabel} não está disponível para ${role}.`);
     }

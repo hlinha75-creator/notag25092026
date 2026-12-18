@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Arma opcional em toda vaga livre (18/12/2026)
+
+- A captura de Lucas mostrou “Escolha a arma de Tank 2” na produção. O `/health` confirmou o commit `c60359c`. A mesma exigência aparecia na validação do navegador e da API para Tank, Healer e Suporte.
+- `node --test --test-name-pattern 'any open slot' test/quickEvent.test.js` reproduziu a falha na base com “Escolha uma arma válida para tank 1.” Após a correção, publica as quatro funções sem arma fixa e confirma a inscrição pelo seletor do Discord simulado. A fixture também verifica a exigência de arma para membro inicial e o comportamento do modo predefinido.
+- Windows, Node v22.22.3, SQLite temporário e Discord simulado. `npm test` aprovou 248/248. `npm run test:syntax`, `npm run test:repository` e `git diff --check` passaram.
+
 ## Criador de eventos em uma página e saída rápida (18/12/2026)
 
 - Base inspecionada: `0be3995` (`origin/main`). O formulário de `/pingcontent` escondia três das quatro seções e aplicava uma única regra de armas aos DPS. Um cenário de validação com uma vaga DPS de Badon e política por vaga falhou nessa base com “Escolha uma regra válida para as armas de DPS.” Na revisão de eventos visuais do Discord, a barra de ações oferecia publicar, trocar fórum e cancelar.

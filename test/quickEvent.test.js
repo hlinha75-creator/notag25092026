@@ -23,7 +23,7 @@ const { createRequestHandler } = require('../src/web/server');
 const { SESSION_COOKIE, createSession, readSession } = require('../src/web/auth');
 const quick = require('../src/interactions/quickEvent');
 const { handleInteraction } = require('../src/interactions/router');
-const { createStaffVisualEvent } = require('../src/web/pingcontent.service');
+const { createStaffVisualEvent, validateVisualEventInput } = require('../src/web/pingcontent.service');
 const slotBased = require('../src/modules/events/slotBasedEvents');
 const wizard = require('../src/modules/events/customEventWizard.service');
 const groupWizard = require('../src/modules/events/groupDungeonWizard.service');
@@ -110,6 +110,36 @@ test('web publishes fixed and open-weapon slots with initial members, recovers a
   assert.equal(slotBased.reopen(event.id), true);
   await events.refreshSlotBasedEvent(base.client, event.id);
   assert.equal(slotBased.get(event.id).closed_reason, null);
+});
+
+test('any open slot can be published without a weapon and asks the member to pick one before joining', async () => {
+  const { base, messages } = fakeDiscord();
+  const openSlots = ['tank', 'healer', 'support', 'dps'].map((role) => ({ role, index: 1 }));
+  const input = {
+    actorId: userId, contentType: 'roaming', title: 'Roaming composição aberta',
+    location: 'Portal LYM', audience: 'public', tier: 4, enchantment: 2,
+    dpsPolicy: 'by_slot', waitMinutes: 15, requestId: '230a6b80-9a50-4bfb-8f48-ce86924dee72',
+    slots: JSON.stringify(openSlots)
+  };
+  assert.throws(() => validateVisualEventInput({ ...input, dpsPolicy: 'predefined' }), /arma válida para tank/);
+  assert.throws(() => validateVisualEventInput({
+    ...input, slots: JSON.stringify([{ ...openSlots[0], memberId: userId }])
+  }), /arma fixa para cada membro/);
+  const { event } = await createStaffVisualEvent(base.client, input);
+  const publication = messages.get(event.message_id);
+  assert.match(publication.payload.embeds[0].toJSON().description, /0\/4/);
+  assert.ok(repo.listCustomEventSlots(event.id).every((slot) => slot.build_key === null));
+  const pick = await act(base, `slot_event:join:${event.id}`, { values: ['tank:1'] });
+  assert.match(pick.reply.content, /família/);
+  assert.equal(repo.listParticipants(event.id).length, 0);
+  await assert.rejects(events.joinCustomEventSlot(base, event.id, 'tank', 1), /arma válida/);
+  await assert.rejects(events.joinCustomEventSlot(base, event.id, 'dps', 1, 'T4_MAIN_HOLYSTAFF'), /arma válida/);
+  const weapons = await act(base, `slot_event:family:${event.id}:tank:1`, { values: ['hammer'] });
+  assert.match(weapons.payload.content, /Escolha a arma/);
+  const confirmation = await act(base, `slot_event:weapon:${event.id}:tank:1`, { values: ['T4_MAIN_HAMMER'] });
+  assert.match(confirmation.payload.content, /Inscrição confirmada/);
+  assert.equal(repo.getParticipant({ eventId: event.id, discordId: userId }).custom_weapon_key, 'T4_MAIN_HAMMER');
+  assert.match(JSON.stringify(publication.payload.embeds[0].toJSON()), /Martelo/);
 });
 
 test('persisted deadline closes an incomplete group when background processing resumes', () => {
