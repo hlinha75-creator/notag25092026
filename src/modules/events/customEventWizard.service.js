@@ -55,6 +55,30 @@ function createDraft({ creatorId, title, scheduledTime, location, timeRange, day
   return draft;
 }
 
+function editVisualDraft({ id, creatorId, title, scheduledTime, location, description, composition }) {
+  const draft = getDraft(id, creatorId);
+  if (!eventTypes.usesVisualComposition(draft.contentType)) throw new Error('Evento sem composição visual.');
+  const nextComposition = parseComposition(composition);
+  if (Object.values(nextComposition).reduce((sum, count) => sum + count, 0) > 20) {
+    throw new Error('A composição visual aceita no máximo 20 vagas.');
+  }
+  const normalizedTime = normalizeCtaDateTime(scheduledTime);
+  const nextTitle = clean(title, 100);
+  const nextLocation = clean(location, 100);
+  if (!nextTitle || !nextLocation) throw new Error('Informe título e local do evento.');
+  const nextSlots = buildSlotDefinitions(nextComposition, draft.slotDefinitions, { includeDps: true });
+  if (draft.compositionMode === 'predefined' && nextSlots.some((slot) => !slot.buildKey)) {
+    throw new Error('Esta composição tem armas fixas. Mantenha as quantidades para preservar as armas configuradas.');
+  }
+  Object.assign(draft, {
+    title: nextTitle, location: nextLocation, description: clean(description, 1000),
+    scheduledTime: normalizedTime, day: normalizedTime.split(' ')[0],
+    timeRange: normalizedTime.split(' ').slice(-2).join(' '),
+    composition: nextComposition, slotDefinitions: nextSlots
+  });
+  return draft;
+}
+
 function normalizeCtaDateTime(value, now = new Date()) {
   const raw = clean(value, 80);
   const timeOnly = raw.match(/^(\d{1,2}):(\d{2})(?:\s+UTC)?$/i);
@@ -396,6 +420,7 @@ function normalizeName(value) {
 }
 
 module.exports = {
+  editVisualDraft,
   createDraft,
   getDraft,
   pageCount,

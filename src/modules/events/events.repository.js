@@ -25,7 +25,12 @@ function getEvent(id) {
 }
 
 function listUnconfirmedPersonalizedEvents() {
-  return getDatabase().prepare("SELECT * FROM events WHERE content_type = 'personalized' AND status = 'publishing'").all();
+  return getDatabase().prepare(`
+    SELECT * FROM events WHERE status = 'publishing'
+      AND (content_type = 'personalized'
+        OR EXISTS (SELECT 1 FROM slot_based_events WHERE event_id = events.id)
+        OR EXISTS (SELECT 1 FROM event_creation_requests WHERE event_id = events.id AND request_id LIKE 'discord-review:%'))
+  `).all();
 }
 
 function getEventCreationRequest(requestId, creatorId, guildId) {
@@ -146,6 +151,7 @@ function getEventConfiguration(creatorId, kind, eventId) {
   if (kind === 'custom' && custom) return {
     ...event,
     ...custom,
+    ...(getDatabase().prepare('SELECT 1 FROM slot_based_events WHERE event_id = ?').get(event.id) ? { slot_mode: 'by_slot' } : {}),
     slots: listCustomEventSlots(event.id),
     dpsPool: listCustomEventDpsWeapons(event.id)
   };
@@ -325,7 +331,8 @@ function listApprovedEventsForCareer() {
 
 function listPendingWarningEvents() {
   return getDatabase()
-    .prepare("SELECT * FROM events WHERE status = 'created' AND COALESCE(warning_sent, 0) = 0 AND scheduled_time IS NOT NULL")
+    .prepare(`SELECT * FROM events WHERE status = 'created' AND COALESCE(warning_sent, 0) = 0 AND scheduled_time IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM slot_based_events WHERE event_id = events.id AND deadline_at IS NOT NULL)`)
     .all();
 }
 
@@ -336,6 +343,7 @@ function listPendingReminderEvents() {
       FROM events
       WHERE status IN ('created', 'running')
         AND scheduled_time IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM slot_based_events WHERE event_id = events.id AND deadline_at IS NOT NULL)
     `)
     .all();
 }

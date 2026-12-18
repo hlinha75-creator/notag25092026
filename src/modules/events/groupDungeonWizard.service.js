@@ -208,12 +208,16 @@ function reviewPayload(draft) {
         .setLabel(`Publicar ${eventLabel}`.slice(0, 80))
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
+        .setCustomId(`group_dungeon:edit:${draft.id}`)
+        .setLabel('Editar dados')
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
         .setCustomId(`group_dungeon:change_forum:${draft.id}`)
         .setLabel('Trocar fórum')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`group_dungeon:cancel:${draft.id}`)
-        .setLabel('Cancelar')
+        .setLabel('Cancelar criação')
         .setStyle(ButtonStyle.Danger)
     )]
   };

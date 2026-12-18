@@ -1,6 +1,9 @@
 const { createHash } = require('node:crypto');
 const { fetchEventMessageChannel, findEventPublication, findStoredEventPublication } = require('./eventPublication');
 const { escapeLabel } = require('./personalizedCatalog');
+const slotBased = require('./slotBasedEvents');
+const { findWeapon, familyRuleForRole } = require('./weaponCatalog');
+const { resolvePrimaryUserId } = require('../accounts/accountLinks.service');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
@@ -338,7 +341,8 @@ const raidDefaultObservation = 'Se tem duvida ou precisa de build vem 30 min ced
 const legacyRaidDescriptionPattern = /^Raid Avalon Full\s*\|\s*DG\s+.+\s*\|\s*Build\s+.+$/i;
 
 function eventEmbed(event, participants = [], options = {}) {
-  if (event.content_type === 'personalized') return personalizedEventEmbed(event, participants);
+  const slotEvent = slotBased.get(event.id);
+  if (event.content_type === 'personalized' || slotEvent) return personalizedEventEmbed(event, participants, slotEvent);
   const count = (role) => participants.filter((p) => p.role === role && !p.is_spectator && !p.is_paused).length;
   const elapsed = event.started_at ? formatDuration(Math.floor((Date.now() - Date.parse(event.started_at)) / 1000)) : '0m';
   const raidMeta = repo.getRaidAvalonEventMeta(event.id);
@@ -760,10 +764,10 @@ function runningParticipantsSummary(participants) {
   return visible.join('\n');
 }
 
-function personalizedEventEmbed(event, participants) {
+function personalizedEventEmbed(event, participants, slotEvent) {
   const slots = repo.listCustomEventSlots(event.id);
   const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused)
-    .map((member) => [`${member.role}:${member.custom_slot_index}`, member.discord_id]));
+    .map((member) => [`${member.role}:${member.custom_slot_index}`, member]));
   const start = parseAlbionEventTime(event.scheduled_time);
   const when = start ? `<t:${Math.floor(start.getTime() / 1000)}:R>` : '';
   const status = event.status === 'running' ? 'Em andamento'
@@ -772,11 +776,21 @@ function personalizedEventEmbed(event, participants) {
   const lines = slots.map((slot) => {
     const emoji = slot.emoji_id && slot.emoji_name ? `<:${slot.emoji_name}:${slot.emoji_id}> ` : '';
     const user = active.get(`${slot.role}:${slot.slot_index}`);
-    return `${emoji}${roleButtonLabel(slot.role)} · ${escapeLabel(slot.slot_label)} — ${user ? `<@${user}>` : 'Disponível'}`;
+    const weapon = slotEvent && user?.custom_weapon_key && findWeapon(user.custom_weapon_key);
+    const chosen = weapon?.localizedName || weapon?.name;
+    const label = `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''}`;
+    return `${emoji}${label} · ${escapeLabel(chosen || slot.slot_label)} — ${user ? `<@${user.discord_id}>` : 'Disponível'}`;
   });
+  const departure = slotEvent?.closed_reason === 'full' ? 'Grupo completo. Saída agora!'
+    : slotEvent?.closed_reason === 'timeout' ? 'Tempo máximo atingido. Saída agora!'
+      : slotEvent?.manually_reopened ? 'Inscrições reabertas pelo caller'
+      : slotEvent?.wait_minutes
+        ? (slotEvent.deadline_at ? `Saída ao lotar ou <t:${Math.floor(slotEvent.deadline_at / 1000)}:R>` : `Saída ao lotar ou em até ${slotEvent.wait_minutes} min`)
+        : `${when} ${status}`;
   const embed = new EmbedBuilder().setTitle(event.title)
     .setDescription([
-      `**${when} (${active.size}/${slots.length}) ${status}**`,
+      `**${departure} (${active.size}/${slots.length})**`,
+      slotEvent && event.location ? `📍 ${event.location}` : null,
       event.description?.slice(0, 1000), image && `[Builds](${image})`
     ].filter((line) => line != null).join('\n'))
     .addFields(embedLinesFields('Vagas', lines, 'Nenhuma vaga.'));
@@ -788,6 +802,7 @@ function eventComponents(event, options = {}) {
   if (!['created', 'running'].includes(event.status)) return [];
 
   const rows = [];
+  const slotEvent = slotBased.get(event.id);
   const specialVisualMode = repo.getVisualEventBuildMeta(event.id)?.composition_mode;
   const usesSpecialComposition = !specialVisualMode || weaponSelectionModes.normalize(specialVisualMode) === 'predefined';
   const isWorldBoss = Boolean(repo.getWorldBossEventMeta(event.id)) && usesSpecialComposition;
@@ -875,22 +890,28 @@ function eventComponents(event, options = {}) {
     ];
 
   rows.push(new ActionRowBuilder().addComponents(buttons));
-  if (event.content_type === 'personalized') {
+  if (event.content_type === 'personalized' || slotEvent) {
     const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
       .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => ({
-        label: `${roleButtonLabel(slot.role)} · ${slot.slot_label}`.slice(0, 100),
+        label: `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''} · ${slot.slot_label}`.slice(0, 100),
         value: `${slot.role}:${slot.slot_index}`,
         ...(slot.emoji_id ? { emoji: { id: slot.emoji_id, name: slot.emoji_name || 'arma' } } : {})
       })));
+    if (slotEvent) select.setCustomId(`slot_event:join:${event.id}`).setDisabled(Boolean(slotEvent.closed_reason));
     rows[0] = new ActionRowBuilder().addComponents(select);
     if (event.status === 'running') {
-      rows[1] = new ActionRowBuilder().addComponents(
+      rows.splice(1, 0, new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`event:manage_players:${event.id}:main`).setLabel('Gerenciar jogadores').setStyle(ButtonStyle.Secondary)
-      );
+      ));
       const controls = rows.at(-1).components.filter((button) => !button.data.custom_id.startsWith('event:auto_join:'));
       rows[rows.length - 1] = new ActionRowBuilder().addComponents(controls);
     }
-    if (repo.listCustomEventSlots(event.id).some((slot) => slot.build_url)) {
+    if (slotEvent?.closed_reason) {
+      rows.splice(1, 0, new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`event:reopen_slots:${event.id}:main`).setLabel('Reabrir inscrições').setStyle(ButtonStyle.Secondary)
+      ));
+    }
+    if (!slotEvent && repo.listCustomEventSlots(event.id).some((slot) => slot.build_url)) {
       rows.splice(1, 0, new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`personalized:icons:${event.id}`).setLabel('Ver ícones das armas').setStyle(ButtonStyle.Secondary)
       ));
@@ -901,7 +922,7 @@ function eventComponents(event, options = {}) {
 
 function filterEventManagementComponents(rows, viewerCanManage) {
   if (viewerCanManage !== false) return rows;
-  const managementActions = new Set(['edit', 'start', 'finish', 'cancel', 'manage_players']);
+  const managementActions = new Set(['edit', 'start', 'finish', 'cancel', 'manage_players', 'reopen_slots']);
   return rows
     .map((row) => {
       const visible = row.components.filter((component) => {
@@ -1150,6 +1171,16 @@ async function createEventFromFields(interaction, fields) {
       audience: fields.audience || 'public'
     });
     if (fields.customEvent) repo.createCustomEventMeta({ ...fields.customEvent, eventId: created.id });
+    if (fields.slotBased) {
+      slotBased.create(created.id, fields.slotBased.waitMinutes);
+      const assigned = new Set();
+      for (const slot of fields.slotBased.slots.filter(({ memberId }) => memberId)) {
+        const primaryId = resolvePrimaryUserId(slot.memberId);
+        if (assigned.has(primaryId)) throw new Error('Contas vinculadas só podem ocupar uma vaga.');
+        assigned.add(primaryId);
+        repo.upsertParticipant({ eventId: created.id, discordId: slot.memberId, role: slot.role, customSlotIndex: slot.index });
+      }
+    }
     if (requestId) {
       if (fields.visualEvent) repo.createVisualEventBuildMeta({ ...fields.visualEvent, eventId: created.id });
       repo.recordEventCreationRequest(requestId, created.id, interaction.guildId);
@@ -1175,7 +1206,8 @@ async function createEventFromFields(interaction, fields) {
   try {
     message = await channel.send({
       content: messageContent,
-      ...eventPublicationPayload(requestId ? { ...event, status: 'created' } : event, [], channel.id, interaction.client),
+      ...eventPublicationPayload(requestId ? { ...event, status: 'created' } : event,
+        fields.slotBased ? repo.listParticipants(event.id) : [], channel.id, interaction.client),
       allowedMentions,
       ...(fields.files?.length ? { files: fields.files } : {}),
       ...(requestId ? { nonce: createHash('sha256').update(requestId).digest('hex').slice(0, 24), enforceNonce: true } : {})
@@ -1257,6 +1289,7 @@ async function finalizeQuickEventPublication(interaction, event, channel, messag
     const current = repo.getEvent(event.id);
     if (current.message_id) return null;
     const updated = repo.updateEvent(event.id, { status: 'created', message_id: message.id, message_channel_id: channel.id });
+    slotBased.evaluate(event.id, message.createdTimestamp ?? Date.now());
     audit.createAuditLog({
       type: 'event_created',
       actorId: updated.creator_id,
@@ -1277,6 +1310,13 @@ async function finalizeQuickEventPublication(interaction, event, channel, messag
     await ensureEventTempRole(interaction.guild, published).catch((error) => {
       console.error(`[EVENTO] Falha ao criar cargo temporário de ${event.event_code}:`, error);
     });
+    if (slotBased.get(event.id)) {
+      for (const participant of repo.listParticipants(event.id)) {
+        await addEventRoleToMember(interaction.guild, published, participant.discord_id).catch((error) => {
+          console.error(`[EVENTO] Falha ao atribuir cargo de ${event.event_code}:`, error);
+        });
+      }
+    }
   }
   return repo.getEvent(event.id);
 }
@@ -1755,6 +1795,7 @@ async function refreshRunningEventMessages(client) {
 }
 
 async function joinEvent(interaction, eventId, role) {
+  if (slotBased.get(eventId)) throw new Error('Escolha uma vaga específica na mensagem do evento.');
   const event = repo.getEvent(eventId);
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
   if (role === 'dps' && isFreeDpsRoaming(event, repo.getCustomEventMeta(eventId))) {
@@ -1875,16 +1916,30 @@ async function joinCustomEventDpsWeapon(interaction, eventId, weaponKey) {
   return result.weapon;
 }
 
-async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
+async function joinCustomEventSlot(interaction, eventId, role, slotIndex, weaponKey = null) {
   const event = repo.getEvent(eventId);
   if (!event || !['created', 'running'].includes(event.status)) throw new Error('Evento nao esta aberto.');
   await assertEventAudience(interaction, event);
+  const slotEvent = slotBased.get(eventId);
+  if (slotEvent) {
+    if (!['created', 'running'].includes(repo.getEvent(eventId)?.status)) throw new Error('Inscrições encerradas.');
+    slotBased.evaluate(eventId);
+    if (slotBased.get(eventId).closed_reason) throw new Error('Inscrições encerradas.');
+  }
   const customMeta = repo.getCustomEventMeta(eventId);
   if (!customMeta && !repo.getVisualEventBuildMeta(eventId)) {
     throw new Error('Esse evento nao possui uma composicao visual configurada.');
   }
   const participants = repo.listParticipants(eventId);
   const previous = participants.find((participant) => participant.discord_id === interaction.user.id);
+  if (slotEvent) {
+    const primaryId = resolvePrimaryUserId(interaction.user.id);
+    if (participants.some((participant) => participant.discord_id !== interaction.user.id
+      && !participant.is_spectator && !participant.is_paused
+      && resolvePrimaryUserId(participant.discord_id) === primaryId)) {
+      throw new Error('Uma conta vinculada a você já ocupa uma vaga neste evento.');
+    }
+  }
   const occupied = new Set(participants.filter((participant) => (
     !participant.is_spectator
     && !participant.is_paused
@@ -1901,6 +1956,12 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
   const slot = slots.find((candidate) => candidate.slot_index === Number(slotIndex));
   if (!slot) throw new Error('Essa vaga nao existe neste evento.');
   if (occupied.has(slot.slot_index)) throw new Error('Essa vaga acabou de ser ocupada. Escolha outra.');
+  if (slotEvent && !slot.build_key) {
+    const weapon = findWeapon(weaponKey);
+    if (!weapon || !familyRuleForRole(role, weapon.familyKey).allowed) throw new Error('Escolha uma arma válida para esta vaga.');
+  } else {
+    weaponKey = null;
+  }
 
   try {
     repo.upsertParticipant({
@@ -1908,6 +1969,7 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
       discordId: interaction.user.id,
       role,
       customSlotIndex: Number(slotIndex),
+      customWeaponKey: weaponKey,
       isSpectator: 0
     });
   } catch (error) {
@@ -1915,6 +1977,10 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
       throw new Error('Essa vaga acabou de ser ocupada. Escolha outra.');
     }
     throw error;
+  }
+  if (slotEvent) {
+    slotBased.markRefresh(eventId);
+    slotBased.evaluate(eventId);
   }
   await addEventRoleToMember(interaction.guild, event, interaction.user.id).catch(() => {});
   let voiceResult = null;
@@ -1931,8 +1997,32 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex) {
     afterValue: JSON.stringify({ role, slotIndex: Number(slotIndex) }),
     metadata: { voiceResult }
   });
-  await refreshEventMessage(interaction.client, eventId);
+  if (slotEvent) {
+    await refreshSlotBasedEvent(interaction.client, eventId, true).catch((error) => {
+      console.error(`[EVENTO] Inscrição gravada, atualização pendente para ${eventId}:`, error);
+    });
+  } else {
+    await refreshEventMessage(interaction.client, eventId);
+  }
   return slot;
+}
+
+async function refreshSlotBasedEvent(client, eventId, force = false) {
+  slotBased.evaluate(eventId);
+  const status = slotBased.get(eventId);
+  if (status && (force || status.pending_refresh) && await refreshEventMessage(client, eventId)) {
+    slotBased.refreshed(eventId, status);
+  }
+}
+
+async function refreshDueSlotBasedEvents(client) {
+  for (const eventId of slotBased.pollIds()) {
+    try {
+      await refreshSlotBasedEvent(client, eventId);
+    } catch (error) {
+      console.error(`[EVENTO] Falha ao atualizar saída rápida de ${eventId}:`, error);
+    }
+  }
 }
 
 function visualWeaponFamilies(eventId, role, client = null, guild = null) {
@@ -4042,6 +4132,9 @@ function closeParticipantOpenSession(eventId, discordId, leftAt) {
 }
 
 module.exports = {
+  assertEventAudience,
+  refreshSlotBasedEvent,
+  refreshDueSlotBasedEvents,
   approveEventPayment,
   addParticipantReview,
   autoJoinRunningEvent,

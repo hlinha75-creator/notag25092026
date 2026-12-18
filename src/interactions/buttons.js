@@ -730,6 +730,16 @@ async function handleButton(interaction) {
       throw new Error('Este assistente nao pertence a um evento com composicao visual.');
     }
     const eventLabel = eventTypes.eventTypeLabel(draft.contentType);
+    if (action === 'edit') {
+      return showModal(interaction, `event:group_edit:${draft.id}`, `Editar ${eventLabel}`, [
+        rememberedTextInput('title', 'Content', draft.title, { maxLength: 80 }),
+        rememberedTextInput('location', 'Local', draft.location, { maxLength: 100 }),
+        rememberedTextInput('scheduledTime', 'Data/Hora (UTC)', draft.scheduledTime, { maxLength: 80 }),
+        rememberedTextInput('description', 'Tier da Build', draft.description, { required: false, maxLength: 500 }),
+        rememberedTextInput('slots', 'Tank, Healer, Suporte, DPS',
+          ['tank', 'healer', 'support', 'dps'].map((role) => draft.composition[role]).join(','), { maxLength: 40 })
+      ]);
+    }
     if (action === 'missing_links') {
       const missing = groupDungeonWizard.manualLinkPage(draft);
       if (!missing.length) return interaction.update(groupDungeonWizard.reviewPayload(draft));
@@ -759,7 +769,14 @@ async function handleButton(interaction) {
     }
     if (action === 'confirm') {
       await interaction.deferUpdate();
-      const event = await events.createVisualEventFromDraft(interaction, draft);
+      const event = await events.createVisualEventFromDraft(interaction, draft,
+        `discord-review:${interaction.guildId}:${draft.creatorId}:${draft.id}`);
+      if (!event.message_id) {
+        return interaction.editReply({
+          ...groupDungeonWizard.reviewPayload(draft),
+          content: 'A publicação ainda não foi confirmada. Use o mesmo botão para consultar este envio.'
+        });
+      }
       customEventWizard.removeDraft(draft.id, interaction.user.id);
       return interaction.editReply({
         content: `${eventLabel} ${event.event_code} criado com composição e fórum de builds.`,
@@ -768,6 +785,17 @@ async function handleButton(interaction) {
       });
     }
     if (action === 'cancel') {
+      return interaction.update({
+        content: 'Descartar este rascunho?',
+        embeds: [],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`group_dungeon:keep:${id}`).setLabel('Manter rascunho').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`group_dungeon:discard:${id}`).setLabel('Descartar criação').setStyle(ButtonStyle.Danger)
+        )]
+      });
+    }
+    if (action === 'keep') return interaction.update(groupDungeonWizard.reviewPayload(draft));
+    if (action === 'discard') {
       customEventWizard.removeDraft(draft.id, interaction.user.id);
       return interaction.update({ content: `Criação de ${eventLabel} cancelada.`, embeds: [], components: [] });
     }
@@ -1326,6 +1354,13 @@ async function handleButton(interaction) {
     }
     if (!canManageEvent(interaction.member, event)) {
       return interaction.reply({ content: 'Somente o criador ou alguem autorizado pode gerenciar este evento.', flags: MessageFlags.Ephemeral });
+    }
+    if (action === 'reopen_slots') {
+      const acknowledged = await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral });
+      if (!acknowledged) return null;
+      const reopened = require('../modules/events/slotBasedEvents').reopen(eventId);
+      await events.refreshSlotBasedEvent(interaction.client, eventId);
+      return safeEditReply(interaction, { content: reopened ? 'Inscrições reabertas por decisão do caller.' : 'As inscrições já estão abertas ou o evento foi encerrado.' });
     }
     if (action === 'start') {
       if (event.creator_id !== interaction.user.id) {

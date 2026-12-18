@@ -1,5 +1,18 @@
 # Testes de regressão
 
+## Arma opcional em toda vaga livre (18/12/2026)
+
+- A captura de Lucas mostrou “Escolha a arma de Tank 2” na produção. O `/health` confirmou o commit `c60359c`. A mesma exigência aparecia na validação do navegador e da API para Tank, Healer e Suporte.
+- `node --test --test-name-pattern 'any open slot' test/quickEvent.test.js` reproduziu a falha na base com “Escolha uma arma válida para tank 1.” Após a correção, publica as quatro funções sem arma fixa e confirma a inscrição pelo seletor do Discord simulado. A fixture também verifica a exigência de arma para membro inicial e o comportamento do modo predefinido.
+- Windows, Node v22.22.3, SQLite temporário e Discord simulado. `npm test` aprovou 248/248. `npm run test:syntax`, `npm run test:repository` e `git diff --check` passaram.
+
+## Criador de eventos em uma página e saída rápida (18/12/2026)
+
+- Base inspecionada: `0be3995` (`origin/main`). O formulário de `/pingcontent` escondia três das quatro seções e aplicava uma única regra de armas aos DPS. Um cenário de validação com uma vaga DPS de Badon e política por vaga falhou nessa base com “Escolha uma regra válida para as armas de DPS.” Na revisão de eventos visuais do Discord, a barra de ações oferecia publicar, trocar fórum e cancelar.
+- `test/quickEvent.test.js` usa SQLite temporário e Discord simulado. Cobre edição e confirmação de descarte do rascunho, publicação com composição 2/7, vaga com arma fixa ou de escolha, fechamento em 7/7, reabertura, confirmação recuperada depois de timeout e repetição sem duplicar. Testa o encerramento por prazo em outro processo Node reabrindo o mesmo SQLite sintético.
+- Windows, Node v22.22.3. `npm test` aprovou 247/247. `npm run test:syntax`, `npm run test:repository` e `git diff --check` passaram. No Playwright com servidor HTTP sintético, título, tipo de saída, prazo e membro inicial continuaram preenchidos após recarregar. A prévia e o contador ficaram visíveis em viewport de 390 × 844.
+- A migração aditiva 101 persiste o prazo, o motivo do fechamento e a atualização pendente no Discord. Reabrir transfere o controle das inscrições para o caller. A saída automática registra o aviso na publicação e fecha as vagas. A sala de voz continua sob controle do botão Iniciar.
+
 ## Painel Personalizado completo — 17/12/2026
 
 - Diagnóstico iniciado no commit `a83dcb9dad4a737a2e0591d7888c1c5043491350`, branch `codex/personalizado-completo`. A implementação anterior salvava somente `emoji_id`, descartava emoji e imagem mutuamente e aceitava qualquer URL HTTPS sem validar o conteúdo. O teste anterior aprovava `https://example.invalid/build.png` e verificava apenas o nome `Incubus`, portanto não detectava a publicação sem emoji nem a imagem recusada pelo Discord.

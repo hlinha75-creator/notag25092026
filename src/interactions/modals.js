@@ -89,6 +89,20 @@ async function handleModal(interaction) {
     return interaction.reply({ content: 'A prévia de conteúdos foi desativada.', flags: MessageFlags.Ephemeral });
   }
 
+  if (interaction.customId.startsWith('event:group_edit:')) {
+    if (!can(interaction.member, 'createEvent')) throw new Error('Você não tem permissão para criar eventos.');
+    const draft = customEventWizard.editVisualDraft({
+      id: interaction.customId.split(':')[2],
+      creatorId: interaction.user.id,
+      title: fieldOrDefault(interaction, 'title', ''),
+      location: fieldOrDefault(interaction, 'location', ''),
+      scheduledTime: fieldOrDefault(interaction, 'scheduledTime', ''),
+      description: fieldOrDefault(interaction, 'description', ''),
+      composition: fieldOrDefault(interaction, 'slots', '')
+    });
+    return interaction.update(groupDungeonWizard.nextPayload(draft));
+  }
+
   if (interaction.customId.startsWith('event:group_build_links:')) {
     const draftId = interaction.customId.split(':')[2];
     const draft = customEventWizard.getDraft(draftId, interaction.user.id);

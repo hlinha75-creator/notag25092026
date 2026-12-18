@@ -732,6 +732,8 @@ function createRequestHandler(client, options = {}) {
           }
           const result = await createStaffVisualEvent(client, {
             actorId: session.id,
+            requestId: form.get('requestId'),
+            waitMinutes: form.get('waitMinutes'),
             contentType: form.get('contentType'),
             title: form.get('title'),
             description: form.get('description'),
