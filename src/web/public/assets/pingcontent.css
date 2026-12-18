@@ -30,7 +30,15 @@ button,a { -webkit-tap-highlight-color:transparent; }
 .pc-step.active { border-color:rgba(88,101,242,.85); background:linear-gradient(135deg,rgba(88,101,242,.18),rgba(68,199,238,.06)); }
 .pc-step.active b { color:white; background:var(--blue); }
 .pc-step.done b { color:#07150e; background:var(--green); }
-.pc-stage { min-height:500px; }
+.pc-editor-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(300px, .65fr); gap:24px; align-items:start; }
+#pingcontent-form [hidden] { display:none; }
+.pc-live-preview .pc-review-layout { grid-template-columns:1fr; }
+@media (min-width:901px) {
+  .pc-live-preview { position:sticky; top:75px; max-height:calc(100dvh - 155px); overflow:auto; }
+}
+@media (max-width:900px) {
+  .pc-editor-layout { grid-template-columns:1fr; }
+}
 .pc-stage-heading { margin:32px 0 18px; }
 .pc-stage-heading h2 { margin:5px 0 4px; font-size:25px; letter-spacing:-.025em; }
 .pc-panel { border:1px solid var(--line); border-radius:16px; background:linear-gradient(145deg,rgba(27,36,52,.96),rgba(18,25,38,.96)); box-shadow:0 18px 50px rgba(0,0,0,.2); }

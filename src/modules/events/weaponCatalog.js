@@ -1,3 +1,11 @@
+const localizedWeaponNames = {
+  T4_MAIN_HAMMER: 'Martelo',
+  T4_2H_HOLYSTAFF_HELL: 'Queda Santa',
+  T4_MAIN_CURSEDSTAFF_AVALON: 'Chama Sombra',
+  T4_2H_ICECRYSTAL_UNDEAD: 'Prisma',
+  T4_2H_BOW_KEEPER: 'Badon'
+};
+
 const families = [
   family('sword', 'Espadas', 'Swords', '#4da6ff', [
     ['T4_MAIN_SWORD', 'Broadsword'], ['T4_2H_CLAYMORE', 'Claymore'], ['T4_2H_DUALSWORD', 'Dual Swords'],
@@ -121,6 +129,7 @@ function family(key, label, labelEn, color, weapons) {
       key: itemId,
       itemId,
       name,
+      localizedName: localizedWeaponNames[itemId],
       image: itemImage(itemId)
     }))
   };

@@ -226,5 +226,21 @@ module.exports = [
         CREATE INDEX idx_personalized_drafts_expires ON personalized_drafts(expires_at);
       `);
     }
+  },
+  {
+    version: 101,
+    name: 'slot_based_events',
+    up(db) {
+      db.exec(`
+        CREATE TABLE slot_based_events (
+          event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+          wait_minutes INTEGER,
+          deadline_at INTEGER,
+          closed_reason TEXT,
+          manually_reopened INTEGER NOT NULL DEFAULT 0,
+          pending_refresh INTEGER NOT NULL DEFAULT 0
+        );
+      `);
+    }
   }
 ];

@@ -23,6 +23,10 @@ const { createRequestHandler } = require('../src/web/server');
 const { SESSION_COOKIE, createSession, readSession } = require('../src/web/auth');
 const quick = require('../src/interactions/quickEvent');
 const { handleInteraction } = require('../src/interactions/router');
+const { createStaffVisualEvent } = require('../src/web/pingcontent.service');
+const slotBased = require('../src/modules/events/slotBasedEvents');
+const wizard = require('../src/modules/events/customEventWizard.service');
+const groupWizard = require('../src/modules/events/groupDungeonWizard.service');
 const db = getDatabase();
 migrate();
 
@@ -37,6 +41,95 @@ const fields = {
   location: 'Portal de Bridgewatch', scheduledTime: '03/12/2026 22:00 UTC',
   tankSlots: 1, healerSlots: 1, supportSlots: 0, dpsSlots: 2, contentType: 'group_dungeon'
 };
+
+test('review edit preserves the same draft and forum and offers keeping the draft', async () => {
+  const { base } = fakeDiscord();
+  const draft = wizard.createDraft({
+    creatorId: userId, contentType: 'roaming', title: 'Roaming', location: 'Portal',
+    scheduledTime: '19/12/2026 21:00 UTC', composition: '1,1,1,4',
+    template: { compositionMode: 'weapon_declared', buildsChannelId: forum.id }
+  });
+  const before = groupWizard.reviewPayload(draft).components[0].toJSON().components;
+  assert.ok(before.some((entry) => entry.label === 'Editar dados'));
+  const edit = await act(base, `group_dungeon:edit:${draft.id}`, { button: true });
+  assert.equal(edit.modal.components[0].components[0].value, 'Roaming');
+  await act(base, edit.modal.custom_id, {
+    modal: true, title: 'Roaming 4.2', location: 'Portal LYM', description: 'T4.2',
+    scheduledTime: '19/12/2026 22:00 UTC', slots: '1,1,1,4'
+  });
+  assert.equal(draft.title, 'Roaming 4.2');
+  assert.equal(draft.buildsChannelId, forum.id);
+  assert.equal(draft.slotDefinitions.length, 7);
+  const cancel = await act(base, `group_dungeon:cancel:${draft.id}`, { button: true });
+  assert.match(cancel.payload.content, /Descartar/);
+  await act(base, `group_dungeon:keep:${draft.id}`, { button: true });
+  assert.equal(wizard.getDraft(draft.id, userId), draft);
+});
+
+test('web publishes fixed and open-weapon slots with initial members, recovers a partial send and closes once full', async () => {
+  const { base, messages, records } = fakeDiscord({
+    sender(message, stored) {
+      stored.set(message.id, message);
+      throw new Error('Simulated timeout after acceptance');
+    }
+  });
+  const healerId = '100000000000000009';
+  const input = {
+    actorId: userId, contentType: 'roaming', title: 'Roaming 4.2', description: 'Sair do Portal LYM',
+    location: 'Portal LYM', audience: 'public', tier: 4, enchantment: 2, itemPower: 0,
+    dpsPolicy: 'by_slot', waitMinutes: 15, requestId: '0db2e8fa-ca78-41a2-a511-e480bc740baa',
+    slots: JSON.stringify([
+      { role: 'tank', index: 1, itemId: 'T4_MAIN_HAMMER', memberId: userId },
+      { role: 'healer', index: 1, itemId: 'T4_2H_HOLYSTAFF_HELL', memberId: healerId },
+      { role: 'support', index: 1, itemId: 'T4_MAIN_CURSEDSTAFF_AVALON' },
+      { role: 'dps', index: 1, itemId: 'T4_2H_ICECRYSTAL_UNDEAD' },
+      { role: 'dps', index: 2, itemId: 'T4_2H_BOW_KEEPER' },
+      { role: 'dps', index: 3 },
+      { role: 'dps', index: 4 }
+    ])
+  };
+  const { event } = await createStaffVisualEvent(base.client, input);
+  const retry = await createStaffVisualEvent(base.client, input);
+  assert.equal(retry.event.id, event.id);
+  assert.equal(records.sends, 1);
+  const message = messages.get(event.message_id);
+  assert.match(message.payload.embeds[0].toJSON().description, /2\/7/);
+  const dps = repo.listCustomEventSlots(event.id).filter((slot) => slot.role === 'dps');
+  assert.deepEqual(dps.map((slot) => slot.build_key), ['T4_2H_ICECRYSTAL_UNDEAD', 'T4_2H_BOW_KEEPER', null, null]);
+  const attacker = { ...base, user: { id: '100000000000000011' } };
+  await assert.rejects(events.joinCustomEventSlot(attacker, event.id, 'dps', 3), /Escolha uma arma/);
+  await events.joinCustomEventSlot(attacker, event.id, 'dps', 3, 'T4_MAIN_SWORD');
+  assert.equal(repo.getParticipant({ eventId: event.id, discordId: attacker.user.id }).custom_weapon_key, 'T4_MAIN_SWORD');
+  for (const [i, slot] of [{ role: 'support', index: 1 }, dps[0], dps[1], dps[3]].entries()) {
+    const participant = { ...base, user: { id: String(100000000000000021n + BigInt(i)) } };
+    await events.joinCustomEventSlot(participant, event.id, slot.role, slot.slot_index ?? slot.index, 'T4_MAIN_SWORD');
+  }
+  assert.equal(slotBased.get(event.id).closed_reason, 'full');
+  assert.match(message.payload.embeds[0].toJSON().description, /Grupo completo.*7\/7/);
+  await assert.rejects(events.joinCustomEventSlot(attacker, event.id, 'dps', 3, 'T4_MAIN_SWORD'), /encerradas/);
+  assert.equal(slotBased.reopen(event.id), true);
+  await events.refreshSlotBasedEvent(base.client, event.id);
+  assert.equal(slotBased.get(event.id).closed_reason, null);
+});
+
+test('persisted deadline closes an incomplete group when background processing resumes', () => {
+  const event = repo.createEvent(fields);
+  repo.updateEvent(event.id, { message_id: 'fixture-deadline' });
+  slotBased.create(event.id, 15);
+  slotBased.evaluate(event.id, now);
+  const deadline = now + 15 * 60_000;
+  slotBased.refreshed(event.id, slotBased.get(event.id));
+  assert.equal(slotBased.pollIds(deadline - 1).includes(event.id), false);
+  assert.equal(slotBased.pollIds(deadline).includes(event.id), true);
+  execFileSync(process.execPath, [
+    '-e',
+    "require('./src/modules/events/slotBasedEvents').evaluate(Number(process.argv[1]), Number(process.argv[2]))",
+    String(event.id), String(deadline)
+  ], { cwd: path.join(__dirname, '..'), env: process.env });
+  slotBased.evaluate(event.id, deadline + 5000);
+  assert.equal(slotBased.get(event.id).closed_reason, 'timeout');
+  assert.equal(slotBased.get(event.id).pending_refresh, 1);
+});
 
 function fixture(overrides = {}, visual = true) {
   const event = repo.createEvent({ ...fields, ...overrides });

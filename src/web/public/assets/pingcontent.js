@@ -6,7 +6,6 @@ const roleInfo = {
 };
 
 const state = {
-  step: 1,
   csrf: null,
   catalog: [],
   roleRules: {},
@@ -25,6 +24,21 @@ const form = document.querySelector('#pingcontent-form');
 const picker = document.querySelector('#weapon-dialog');
 const errorBox = document.querySelector('#form-error');
 const draftKey = 'notag-pingcontent-draft-v1';
+const bySlot = () => form.elements.dpsPolicy.value === 'by_slot';
+const quickDeparture = () => form.elements.departure.value === 'quick';
+
+function updateDepartureFields() {
+  document.querySelectorAll('[data-scheduled-field]').forEach((field) => { field.hidden = quickDeparture(); });
+  document.querySelector('#wait-field').hidden = !quickDeparture();
+}
+
+function departureLabel() {
+  return quickDeparture() ? `Saída ao lotar ou em até ${form.elements.waitMinutes.value || '…'} min` : scheduledTime();
+}
+
+function assignedCount() {
+  return bySlot() ? new Set(state.slots.map((slot) => slot.memberId?.trim()).filter(Boolean)).size : 0;
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
@@ -42,6 +56,14 @@ function weaponById(itemId) {
     if (weapon) return { ...weapon, familyKey: family.key, familyLabel: family.label };
   }
   return null;
+}
+
+function weaponName(weapon) {
+  return weapon && (bySlot() ? weapon.localizedName || weapon.name : weapon.name);
+}
+
+function matchesWeapon(weapon, query) {
+  return `${weapon.name} ${weapon.localizedName || ''}`.toLocaleLowerCase('pt-BR').includes(query);
 }
 
 function currentSlot() {
@@ -83,7 +105,7 @@ function renderSlots() {
   updateCapacity();
   const target = document.querySelector('#slot-groups');
   target.innerHTML = Object.entries(roleInfo).filter(([role]) => state.counts[role] > 0).map(([role, info]) => {
-    if (role === 'dps') return dpsPoolGroup(info);
+    if (role === 'dps' && !bySlot()) return dpsPoolGroup(info);
     const slots = state.slots.filter((slot) => slot.role === role);
     const complete = slots.filter((slot) => slot.itemId).length;
     return `<details class="slot-group" open>
@@ -128,11 +150,16 @@ function dpsPoolGroup(info) {
 function slotCard(slot) {
   const weapon = weaponById(slot.itemId);
   const key = `${slot.role}:${slot.index}`;
+  const flexible = bySlot() && slot.role === 'dps';
+  const emptyLabel = flexible ? 'Membro escolhe a arma' : 'Escolher arma';
   return `<article class="slot-card" data-slot-key="${key}">
     <button class="slot-select" type="button" data-pick-slot="${key}">
-      ${weapon ? `<img src="${escapeHtml(itemImage(weapon.itemId))}" alt=""><span><strong>${escapeHtml(weapon.name)}</strong><small>${escapeHtml(roleInfo[slot.role].label)} ${slot.index} · ${escapeHtml(weapon.familyLabel)}</small></span>` : `<span class="empty-weapon">+</span><span><strong>Escolher arma</strong><small>${escapeHtml(roleInfo[slot.role].label)} ${slot.index}</small></span>`}
+      ${weapon ? `<img src="${escapeHtml(itemImage(weapon.itemId))}" alt=""><span><strong>${escapeHtml(weaponName(weapon))}</strong><small>${escapeHtml(roleInfo[slot.role].label)} ${slot.index} · ${escapeHtml(weapon.familyLabel)}</small></span>` : `<span class="empty-weapon">+</span><span><strong>${emptyLabel}</strong><small>${escapeHtml(roleInfo[slot.role].label)} ${slot.index}</small></span>`}
     </button>
     <div class="slot-meta">
+      ${flexible && weapon ? `<button type="button" data-free-slot="${key}">Membro escolhe</button>` : ''}
+      ${bySlot() && weapon ? `<label>Membro inicial<input data-slot-member="${key}" maxlength="40" value="${escapeHtml(slot.memberId || '')}" placeholder="Livre · ID ou menção do Discord"></label>` : ''}
+      ${bySlot() ? `<div><button type="button" data-duplicate-slot="${key}">Duplicar vaga</button> <button type="button" data-remove-slot="${key}">Remover vaga</button></div>` : ''}
       <input data-slot-note="${key}" maxlength="60" value="${escapeHtml(slot.note)}" placeholder="Observação opcional">
       <input data-slot-url="${key}" type="url" maxlength="400" value="${escapeHtml(slot.buildUrl)}" placeholder="Link da build (opcional)">
     </div>
@@ -179,7 +206,7 @@ function renderFamilies(query = '') {
     .filter((family) => familyRule(family.key, role).allowed)
     .filter((family) => !normalized
       || `${family.label} ${family.labelEn}`.toLocaleLowerCase('pt-BR').includes(normalized)
-      || family.weapons.some((weapon) => weapon.name.toLocaleLowerCase('pt-BR').includes(normalized)))
+      || family.weapons.some((weapon) => matchesWeapon(weapon, normalized)))
     .sort((left, right) => Number(familyRule(right.key, role).recommended) - Number(familyRule(left.key, role).recommended));
   document.querySelector('#picker-title').textContent = 'Selecione uma família';
   document.querySelector('#picker-guidance').textContent = pickerGuidance(role);
@@ -194,12 +221,12 @@ function renderWeapons(familyKey, query = '') {
   if (!family || !familyRule(familyKey).allowed) return;
   state.activeFamily = familyKey;
   const normalized = query.trim().toLocaleLowerCase('pt-BR');
-  const weapons = family.weapons.filter((weapon) => !normalized || weapon.name.toLocaleLowerCase('pt-BR').includes(normalized));
+  const weapons = family.weapons.filter((weapon) => !normalized || matchesWeapon(weapon, normalized));
   document.querySelector('#picker-title').textContent = family.label;
   document.querySelector('#family-grid').hidden = true;
   document.querySelector('#weapon-grid').hidden = false;
   document.querySelector('#picker-back').hidden = false;
-  document.querySelector('#weapon-grid').innerHTML = weapons.map((weapon) => `<button class="weapon-card" type="button" data-weapon="${escapeHtml(weapon.itemId)}"><img src="${escapeHtml(itemImage(weapon.itemId))}" alt=""><strong>${escapeHtml(weapon.name)}</strong><small>${escapeHtml(family.labelEn)}</small></button>`).join('') || '<p>Nenhuma arma encontrada.</p>';
+  document.querySelector('#weapon-grid').innerHTML = weapons.map((weapon) => `<button class="weapon-card" type="button" data-weapon="${escapeHtml(weapon.itemId)}"><img src="${escapeHtml(itemImage(weapon.itemId))}" alt=""><strong>${escapeHtml(weaponName(weapon))}</strong><small>${escapeHtml(family.labelEn)}</small></button>`).join('') || '<p>Nenhuma arma encontrada.</p>';
   document.querySelector('#weapon-grid').scrollTop = 0;
 }
 
@@ -246,15 +273,20 @@ function clearError() { errorBox.hidden = true; errorBox.textContent = ''; }
 function validateStep(step) {
   clearError();
   if (step === 1) {
-    for (const name of ['contentType', 'title', 'eventDate', 'eventTime', 'location']) {
+    const required = ['contentType', 'title', 'location', ...(quickDeparture() ? [] : ['eventDate', 'eventTime'])];
+    for (const name of required) {
       if (!form.elements[name].value.trim()) return showError('Escolha o tipo e preencha nome, data, horário e local para continuar.');
+    }
+    if (quickDeparture() && !bySlot()) return showError('Escolha composição por vaga para usar a saída rápida.');
+    if (quickDeparture() && (!form.elements.waitMinutes.value || !form.elements.waitMinutes.checkValidity())) {
+      return showError('Informe uma espera entre 1 e 120 minutos.');
     }
   }
   if (step === 2) {
     if (!state.slots.length) return showError('Adicione pelo menos uma vaga à composição.');
     const missing = state.slots.find((slot) => slot.role !== 'dps' && !slot.itemId);
     if (missing) return showError(`Escolha a arma de ${roleInfo[missing.role].label} ${missing.index}.`);
-    if (state.counts.dps > 0) {
+    if (state.counts.dps > 0 && !bySlot()) {
       const active = activeDpsPool();
       const policy = form.elements.dpsPolicy?.value || 'predefined';
       if (['caller', 'predefined'].includes(policy) && active.filter((weapon) => weapon.mandatory).length < 2) return showError('Prisma e Luvas Cravadas são obrigatórias.');
@@ -266,36 +298,12 @@ function validateStep(step) {
   return true;
 }
 
-function goToStep(next) {
-  const target = Math.max(1, Math.min(4, Number(next)));
-  if (target > state.step) {
-    for (let step = state.step; step < target; step += 1) if (!validateStep(step)) return;
-  }
-  state.step = target;
-  document.querySelectorAll('.pc-stage').forEach((section) => {
-    const active = Number(section.dataset.stage) === target;
-    section.hidden = !active;
-    section.classList.toggle('active', active);
-  });
-  document.querySelectorAll('.pc-step').forEach((button) => {
-    const step = Number(button.dataset.goStep);
-    button.classList.toggle('active', step === target);
-    button.classList.toggle('done', step < target);
-  });
-  document.querySelector('#previous-step').hidden = target === 1;
-  document.querySelector('#next-step').hidden = target === 4;
-  document.querySelector('#publish-event').hidden = target !== 4;
-  document.querySelector('#copy-markdown').hidden = target !== 4;
-  if (target === 4) renderPreview();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
 function renderPreview() {
   const values = Object.fromEntries(new FormData(form).entries());
   const type = selectedEventType();
   const requirements = `T${values.tier}.${values.enchantment} · ${values.quality}${values.itemPower ? ` · ${values.itemPower} IP mínimo` : ''}`;
   const roleBlocks = Object.entries(roleInfo).filter(([role]) => state.counts[role]).map(([role, info]) => {
-    if (role === 'dps') {
+    if (role === 'dps' && !bySlot()) {
       const policy = form.elements.dpsPolicy?.value || 'predefined';
       const choices = activeDpsPool().map((weapon) => {
         const rule = ['free', 'weapon_declared'].includes(policy) ? 'sem limite individual' : `máximo ${Number(weapon.maxQuantity)}${['caller', 'predefined'].includes(policy) && weapon.mandatory ? ' · obrigatória' : ''}`;
@@ -306,12 +314,19 @@ function renderPreview() {
     }
     const lines = state.slots.filter((slot) => slot.role === role).map((slot) => {
       const weapon = weaponById(slot.itemId);
-      return `<div class="preview-slot"><img src="${escapeHtml(itemImage(slot.itemId))}" alt=""><span>${info.emoji} <b>${escapeHtml(info.label)}${state.counts[role] > 1 ? ` ${slot.index}` : ''}</b> — T${escapeHtml(values.tier)}.${escapeHtml(values.enchantment)} ${escapeHtml(weapon?.name || 'Arma')} ${slot.note ? `· ${escapeHtml(slot.note)}` : ''}</span><i>Vazio</i></div>`;
+      return `<div class="preview-slot">${weapon ? `<img src="${escapeHtml(itemImage(slot.itemId))}" alt="">` : ''}<span>${info.emoji} <b>${escapeHtml(info.label)}${state.counts[role] > 1 ? ` ${slot.index}` : ''}</b> — ${escapeHtml(weaponName(weapon) || (role === 'dps' ? 'Membro escolhe a arma' : 'Arma pendente'))} ${slot.note ? `· ${escapeHtml(slot.note)}` : ''}</span><i>${escapeHtml(bySlot() && slot.memberId?.trim() || 'Livre')}</i></div>`;
     }).join('');
     return `<p class="preview-role">${info.emoji} ${escapeHtml(info.label)}</p>${lines}`;
   }).join('');
-  document.querySelector('#discord-preview').innerHTML = `<h2 class="preview-title">${escapeHtml(type.emoji)} ${escapeHtml(values.title || 'Evento da Notag')}</h2><p class="preview-meta">${escapeHtml(type.label)} · 🕒 <b>${escapeHtml(scheduledTime())}</b> · 📍 <b>${escapeHtml(values.location)}</b></p><p class="preview-detail"><b>Descrição:</b> ${escapeHtml(values.description || 'Pergunte na call')}</p><p class="preview-detail"><b>Requisitos:</b> ${escapeHtml(requirements)}</p><p class="preview-detail"><b>Loot:</b> ${escapeHtml(values.lootRules || 'Não informado')}</p><p class="preview-detail"><b>Consumíveis:</b> ${escapeHtml(values.consumables || 'Não informado')}</p><p class="preview-detail"><b>Montaria:</b> ${escapeHtml(values.mount || 'Não informado')}</p><div class="preview-composition"><h3>Composição (0/${state.slots.length})</h3>${roleBlocks}<p><b>Espectadores:</b> Vazio</p></div>`;
-  document.querySelector('#review-checklist').innerHTML = [type.label, `${state.slots.length} vagas configuradas`, `${activeDpsPool().length} opções no cardápio DPS`, requirements, values.audience === 'public' ? 'Membros e convidados' : values.audience === 'staff' ? 'Somente staff' : 'Somente membros'].map((text) => `<li>${escapeHtml(text)}</li>`).join('');
+  document.querySelector('#discord-preview').innerHTML = `<h2 class="preview-title">${escapeHtml(type.emoji)} ${escapeHtml(values.title || 'Evento da Notag')}</h2><p class="preview-meta">🕒 <b>${escapeHtml(departureLabel())}</b> · 📍 <b>${escapeHtml(values.location)}</b></p><p class="preview-detail"><b>Descrição:</b> ${escapeHtml(values.description || 'Pergunte na call')}</p><p class="preview-detail"><b>Requisitos:</b> ${escapeHtml(requirements)}</p><div class="preview-composition"><h3>Composição (${assignedCount()}/${state.slots.length})</h3>${roleBlocks}</div>`;
+  const rules = [['Loot', values.lootRules], ['Consumíveis', values.consumables], ['Montaria', values.mount]]
+    .filter(([, value]) => value?.trim()).map(([label, value]) => `${label} · ${value}`);
+  document.querySelector('#review-checklist').innerHTML = [
+    type.label,
+    ...(bySlot() ? [] : [`${activeDpsPool().length} opções no cardápio DPS`]),
+    values.audience === 'public' ? 'Membros e convidados' : values.audience === 'staff' ? 'Somente staff' : 'Somente membros',
+    ...rules
+  ].map((text) => `<li>${escapeHtml(text)}</li>`).join('');
 }
 
 function markdownValue(value, fallback = 'Não informado') {
@@ -321,7 +336,7 @@ function markdownValue(value, fallback = 'Não informado') {
 
 function markdownWeapon(slot, values) {
   const weapon = weaponById(slot.itemId);
-  const label = `T${values.tier}.${values.enchantment} ${weapon?.name || 'Arma'}`;
+  const label = weapon ? `T${values.tier}.${values.enchantment} ${weaponName(weapon)}` : 'Membro escolhe a arma';
   const url = /^https?:\/\/\S+$/i.test(slot.buildUrl || '') ? slot.buildUrl : '';
   return `${url ? `[${label}](${url})` : label}${slot.note ? ` · ${markdownValue(slot.note, '')}` : ''}`;
 }
@@ -332,7 +347,7 @@ function eventMarkdown() {
   const audience = values.audience === 'public' ? 'Membros e convidados' : values.audience === 'staff' ? 'Somente staff' : 'Somente membros';
   const requirements = `T${values.tier}.${values.enchantment} · ${values.quality}${values.itemPower ? ` · ${values.itemPower} IP mínimo` : ''}`;
   const composition = Object.entries(roleInfo).filter(([role]) => state.counts[role]).flatMap(([role, info]) => {
-    if (role === 'dps') {
+    if (role === 'dps' && !bySlot()) {
       const policy = form.elements.dpsPolicy?.value || 'predefined';
       return [
         `### ${info.emoji} ${info.label} — ${state.counts.dps} vagas`,
@@ -341,13 +356,13 @@ function eventMarkdown() {
       ];
     }
     const slots = state.slots.filter((slot) => slot.role === role);
-    return [`### ${info.emoji} ${info.label}`, ...slots.map((slot) => `- **${info.label}${slots.length > 1 ? ` ${slot.index}` : ''}:** ${markdownWeapon(slot, values)} — Vazio`), ''];
+    return [`### ${info.emoji} ${info.label}`, ...slots.map((slot) => `- **${info.label}${slots.length > 1 ? ` ${slot.index}` : ''}:** ${markdownWeapon(slot, values)} — ${bySlot() && slot.memberId?.trim() || 'Livre'}`), ''];
   });
   return [
     `## ${type.emoji} ${markdownValue(values.title, 'Evento da Notag')}`,
     '',
     `**Tipo:** ${type.label}`,
-    `**Data:** ${scheduledTime()}`,
+    `**Saída:** ${departureLabel()}`,
     `**Local:** ${markdownValue(values.location)}`,
     `**Descrição:** ${markdownValue(values.description, 'Pergunte na call')}`,
     `**Acesso:** ${audience}`,
@@ -356,7 +371,7 @@ function eventMarkdown() {
     `**Consumíveis:** ${markdownValue(values.consumables)}`,
     `**Montaria:** ${markdownValue(values.mount)}`,
     '',
-    `## Composição (0/${state.slots.length})`,
+    `## Composição (${assignedCount()}/${state.slots.length})`,
     '',
     ...composition,
     '**Espectadores:** Vazio'
@@ -386,6 +401,7 @@ async function copyMarkdown() {
 function draftPayload() {
   return {
     updatedAt: Date.now(),
+    requestId: state.requestId,
     fields: Object.fromEntries(new FormData(form).entries()),
     counts: state.counts,
     slots: state.slots,
@@ -395,6 +411,7 @@ function draftPayload() {
 }
 
 function saveDraft() {
+  renderPreview();
   try { localStorage.setItem(draftKey, JSON.stringify(draftPayload())); } catch { /* armazenamento opcional */ }
 }
 
@@ -419,13 +436,15 @@ function applyConfiguration(config) {
       index: Number(slot.index),
       itemId: weaponById(slot.itemId) && familyRule(weaponById(slot.itemId).familyKey, slot.role).allowed ? slot.itemId : null,
       note: slot.note || '',
-      buildUrl: slot.buildUrl || ''
+      buildUrl: slot.buildUrl || '',
+      memberId: config.updatedAt ? slot.memberId || '' : ''
     }));
     if (!config.counts) {
       state.counts = Object.fromEntries(Object.keys(roleInfo).map((role) => [role, state.slots.filter((slot) => slot.role === role).length]));
     }
   }
   renderSlots();
+  updateDepartureFields();
   saveDraft();
 }
 
@@ -437,7 +456,7 @@ function normalizeSavedConfiguration(saved) {
     description: config.description,
     location: config.location,
     audience: config.audience,
-    dpsPolicy: config.dps_policy || 'predefined',
+    dpsPolicy: config.slot_mode || config.dps_policy || 'predefined',
     counts: { tank: Number(config.tank_slots || 0), healer: Number(config.healer_slots || 0), support: Number(config.support_slots || 0), dps: Number(config.dps_slots || 0) },
     slots: (config.slots || []).map((slot) => ({ role: slot.role, index: Number(slot.slot_index ?? slot.index), itemId: slot.build_key || slot.buildKey || null, buildUrl: slot.build_url || slot.buildUrl || '', note: '' })),
     dpsPool: (config.dpsPool || []).map((weapon) => ({ weaponKey: weapon.weapon_key || weapon.weaponKey, maxQuantity: Number(weapon.max_quantity || weapon.maxQuantity), mandatory: Boolean(weapon.mandatory), enabled: true }))
@@ -509,6 +528,7 @@ function restoreLocalDraft() {
   try {
     const draft = JSON.parse(localStorage.getItem(draftKey));
     if (!draft || Date.now() - Number(draft.updatedAt || 0) > 7 * 24 * 60 * 60 * 1000) return;
+    state.requestId = draft.requestId;
     applyConfiguration(draft);
     document.querySelector('#draft-state').textContent = 'Rascunho recuperado deste navegador';
   } catch { /* rascunho inválido é ignorado */ }
@@ -521,12 +541,16 @@ function toast(message) {
 }
 
 async function postEvent() {
+  state.requestId ||= crypto.randomUUID();
+  saveDraft();
   const values = Object.fromEntries(new FormData(form).entries());
   const submittedDpsPool = state.dpsPool.map((weapon) => (
     ['free', 'weapon_declared'].includes(values.dpsPolicy) ? { ...weapon, enabled: true } : weapon
   ));
   const body = new URLSearchParams({
     csrf: state.csrf,
+    requestId: state.requestId,
+    waitMinutes: quickDeparture() ? values.waitMinutes : '',
     contentType: values.contentType,
     title: values.title,
     description: values.description,
@@ -577,6 +601,9 @@ async function initialize() {
     window.mountEventSeries({ allowed: data.permissions?.express === true, act: configurationAction });
     renderSlots();
     restoreLocalDraft();
+    updateDepartureFields();
+    renderPreview();
+    document.querySelector('#publish-event').disabled = false;
   } catch (error) {
     showError(error.message);
   }
@@ -591,9 +618,6 @@ async function loadCreator() {
 
 document.querySelectorAll('[data-template]').forEach((button) => button.addEventListener('click', () => applyTemplate(button.dataset.template)));
 document.querySelectorAll('[data-counter]').forEach((button) => button.addEventListener('click', () => changeCount(button.dataset.counter, Number(button.dataset.delta))));
-document.querySelectorAll('[data-go-step]').forEach((button) => button.addEventListener('click', () => goToStep(button.dataset.goStep)));
-document.querySelector('#previous-step').addEventListener('click', () => goToStep(state.step - 1));
-document.querySelector('#next-step').addEventListener('click', () => goToStep(state.step + 1));
 document.querySelector('#load-last').addEventListener('click', () => { applyConfiguration(state.lastConfiguration); toast('Última configuração carregada. Ajuste o que precisar.'); });
 document.querySelector('#saved-configurations').addEventListener('change', () => {
   const saved = selectedModel();
@@ -651,6 +675,31 @@ document.querySelector('#copy-markdown').addEventListener('click', () => copyMar
 document.querySelector('#slot-groups').addEventListener('click', (event) => {
   const pickerButton = event.target.closest('[data-pick-slot]');
   if (pickerButton) return openPicker(pickerButton.dataset.pickSlot);
+  const slotControl = event.target.closest('[data-duplicate-slot], [data-remove-slot]');
+  if (slotControl) {
+    const key = slotControl.dataset.duplicateSlot || slotControl.dataset.removeSlot;
+    const slot = state.slots.find(({ role, index }) => `${role}:${index}` === key);
+    if (!slot) return;
+    if (slotControl.dataset.duplicateSlot) {
+      if (state.slots.length >= 20) return showError('A composição aceita no máximo 20 jogadores.');
+      state.slots.push({ ...slot, index: ++state.counts[slot.role], memberId: '' });
+    } else {
+      state.slots = state.slots.filter((entry) => entry !== slot);
+      state.slots.filter((entry) => entry.role === slot.role).forEach((entry, position) => { entry.index = position + 1; });
+      state.counts[slot.role] -= 1;
+    }
+    renderSlots();
+    return saveDraft();
+  }
+  const freeButton = event.target.closest('[data-free-slot]');
+  if (freeButton) {
+    const slot = state.slots.find(({ role, index }) => `${role}:${index}` === freeButton.dataset.freeSlot);
+    if (!slot) return;
+    slot.itemId = null;
+    slot.memberId = '';
+    renderSlots();
+    return saveDraft();
+  }
   const repeatButton = event.target.closest('[data-repeat-role]');
   if (repeatButton) { event.preventDefault(); return repeatRole(repeatButton.dataset.repeatRole); }
 });
@@ -664,12 +713,14 @@ document.querySelector('#slot-groups').addEventListener('input', (event) => {
   }
   const noteKey = event.target.dataset.slotNote;
   const urlKey = event.target.dataset.slotUrl;
-  const key = noteKey || urlKey;
+  const memberKey = event.target.dataset.slotMember;
+  const key = noteKey || urlKey || memberKey;
   if (!key) return;
   const slot = state.slots.find((candidate) => `${candidate.role}:${candidate.index}` === key);
   if (!slot) return;
   if (noteKey) slot.note = event.target.value;
   if (urlKey) slot.buildUrl = event.target.value;
+  if (memberKey) slot.memberId = event.target.value;
   saveDraft();
 });
 document.querySelector('#slot-groups').addEventListener('change', (event) => {
@@ -693,7 +744,8 @@ document.querySelector('#weapon-search').addEventListener('input', (event) => st
 document.querySelector('#picker-back').addEventListener('click', () => { document.querySelector('#weapon-search').value = ''; renderFamilies(); });
 document.querySelector('#picker-close').addEventListener('click', () => picker.close());
 form.addEventListener('input', () => saveDraft());
-form.addEventListener('change', () => { if (state.step === 2) renderSlots(); saveDraft(); });
+form.elements.dpsPolicy.addEventListener('change', () => { renderSlots(); saveDraft(); });
+form.elements.departure.addEventListener('change', updateDepartureFields);
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!validateStep(1) || !validateStep(2)) return;
