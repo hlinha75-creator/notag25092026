@@ -13,6 +13,7 @@ const express = require('../modules/events/eventExpress.service');
 const series = require('../modules/events/eventSeries.service');
 const { hasAnyRole } = require('../config/permissions');
 const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
+const slotBased = require('../modules/events/slotBasedEvents');
 
 const ROLES = ['tank', 'healer', 'support', 'dps'];
 const QUALITIES = new Set(['Normal', 'Bom', 'Notável', 'Excelente', 'Obra-prima']);
@@ -48,7 +49,7 @@ function optionalHttpUrl(value) {
   }
 }
 
-function parseSlots(value) {
+function parseSlots(value, bySlot = false) {
   let slots;
   try {
     slots = JSON.parse(String(value || '[]'));
@@ -59,6 +60,7 @@ function parseSlots(value) {
     throw actionError(`A composição precisa ter entre 1 e ${MAX_SLOTS} vagas.`);
   }
   const seen = new Set();
+  const members = new Set();
   return slots.map((slot) => {
     const role = clean(slot.role, 20);
     const index = Number(slot.index);
@@ -68,8 +70,16 @@ function parseSlots(value) {
     const position = `${role}:${index}`;
     if (seen.has(position)) throw actionError('A composição contém vagas repetidas.');
     seen.add(position);
-    const weapon = role === 'dps' ? null : findWeapon(clean(slot.itemId, 100));
-    if (role !== 'dps' && !weapon) throw actionError(`Escolha uma arma válida para ${role} ${index}.`);
+    const weaponKey = clean(slot.itemId, 100);
+    const weapon = role === 'dps' && !bySlot ? null : findWeapon(weaponKey);
+    if (bySlot && weaponKey && !weapon) throw actionError('Escolha uma arma válida no catálogo.');
+    const rawMember = bySlot ? clean(slot.memberId, 40) : '';
+    const memberId = rawMember.match(/^(?:<@!?(\d{17,20})>|(\d{17,20}))$/)?.slice(1).find(Boolean);
+    if (rawMember && !memberId) throw actionError('Use o ID do Discord ou uma menção para preencher a vaga.');
+    if (memberId && members.has(memberId)) throw actionError('Um membro só pode ocupar uma vaga.');
+    if (memberId && !weapon) throw actionError('Defina uma arma fixa para cada membro já inscrito.');
+    if (memberId) members.add(memberId);
+    if (!bySlot && role !== 'dps' && !weapon) throw actionError(`Escolha uma arma válida para ${role} ${index}.`);
     if (weapon && !familyRuleForRole(role, weapon.familyKey).allowed) {
       throw actionError(`${weapon.familyLabel} não está disponível para ${role}.`);
     }
@@ -77,6 +87,7 @@ function parseSlots(value) {
       role,
       index,
       weapon,
+      memberId,
       note: clean(slot.note, 60),
       buildUrl: optionalHttpUrl(slot.buildUrl)
     };
@@ -96,11 +107,12 @@ function validateVisualEventInput(input) {
   const itemPower = integer(input.itemPower || 0, 'O IP mínimo', 0, 3000);
   const quality = clean(input.quality, 30) || 'Excelente';
   if (!QUALITIES.has(quality)) throw actionError('Escolha uma qualidade válida.');
-  const slots = parseSlots(input.slots);
+  const bySlot = input.dpsPolicy === 'by_slot';
+  const slots = parseSlots(input.slots, bySlot);
   const counts = Object.fromEntries(ROLES.map((role) => [role, slots.filter((slot) => slot.role === role).length]));
   let dpsPolicy;
   try {
-    dpsPolicy = normalizeDpsWeaponPolicy(input.dpsPolicy);
+    dpsPolicy = bySlot ? 'role_free' : normalizeDpsWeaponPolicy(input.dpsPolicy);
   } catch (error) {
     throw actionError(error.message);
   }
@@ -122,7 +134,12 @@ function validateVisualEventInput(input) {
       throw actionError(`As vagas de ${role} precisam estar em ordem contínua.`);
     }
   }
-  const scheduledTime = normalizeCtaDateTime(input.scheduledTime);
+  const waitMinutes = input.waitMinutes ? integer(input.waitMinutes, 'A espera máxima', 1, 120) : null;
+  if (waitMinutes && !bySlot) throw actionError('Use composição por vaga para configurar a saída rápida.');
+  const deadline = waitMinutes ? new Date(Date.now() + waitMinutes * 60_000) : null;
+  const scheduledTime = normalizeCtaDateTime(deadline
+    ? `${deadline.toISOString().slice(0, 10).split('-').reverse().join('/')} ${deadline.toISOString().slice(11, 16)} UTC`
+    : input.scheduledTime);
   const requirementParts = [`T${tier}.${enchantment}`, quality];
   if (itemPower) requirementParts.push(`${itemPower} IP mínimo`);
   const description = [clean(input.description, 350), `Requisitos: ${requirementParts.join(' · ')}`].filter(Boolean).join(' | ');
@@ -141,6 +158,8 @@ function validateVisualEventInput(input) {
     consumables: clean(input.consumables, 500),
     mount: clean(input.mount, 200),
     counts,
+    bySlot,
+    waitMinutes,
     slots,
     dpsPool,
     dpsPolicy
@@ -158,7 +177,8 @@ async function actorContext(client, actorId, fresh = false) {
 
 function slotLabel(slot, fields) {
   const requirement = `T${fields.tier}.${fields.enchantment}`;
-  return [requirement, slot.weapon.name, slot.note].filter(Boolean).join(' · ').slice(0, 80);
+  const name = fields.bySlot ? slot.weapon.localizedName || slot.weapon.name : slot.weapon.name;
+  return [requirement, name, slot.note].filter(Boolean).join(' · ').slice(0, 80);
 }
 
 function canAccessPingContent(guild, member) {
@@ -169,6 +189,45 @@ async function createStaffVisualEvent(client, input) {
   const fields = validateVisualEventInput(input);
   const context = await actorContext(client, input.actorId);
   const publication = publicationForAudience(fields.audience);
+  if (fields.bySlot) {
+    if (!/^[\da-f-]{36}$/i.test(input.requestId || '')) throw actionError('O rascunho precisa de uma chave de publicação válida.');
+    for (const slot of fields.slots.filter(({ memberId }) => memberId)) {
+      const member = await context.guild.members.fetch(slot.memberId).catch(() => null);
+      if (!member || member.user?.bot) throw actionError('Uma das vagas indica um membro inválido deste servidor.');
+      try {
+        await events.assertEventAudience({ member }, { audience: fields.audience });
+      } catch (error) {
+        throw actionError(error.message, 403);
+      }
+    }
+    const event = await events.createEventFromFields(context.interaction, {
+      ...fields,
+      creatorId: input.actorId,
+      requestId: `visual-slot:${context.guild.id}:${input.actorId}:${input.requestId}`,
+      slotBased: { waitMinutes: fields.waitMinutes, slots: fields.slots },
+      tankSlots: fields.counts.tank, healerSlots: fields.counts.healer,
+      supportSlots: fields.counts.support, dpsSlots: fields.counts.dps,
+      postChannelId: publication.channelId,
+      messageContent: publication.content,
+      allowedMentions: publication.allowedMentions,
+      customEvent: {
+        eventDay: fields.scheduledTime.split(' ')[0],
+        timeRange: fields.scheduledTime.split(' ').slice(1).join(' '),
+        lootRules: fields.lootRules, consumables: fields.consumables, mountRequirement: fields.mount,
+        dpsPolicy: 'role_free',
+        slots: fields.slots.map((slot) => ({
+          role: slot.role, index: slot.index,
+          value: slot.weapon ? slotLabel(slot, fields) : 'Membro escolhe a arma',
+          buildKey: slot.weapon?.itemId, buildUrl: slot.buildUrl
+        }))
+      }
+    });
+    if (!event.message_id) throw actionError('Publicação pendente. Tente novamente pelo mesmo rascunho.', 409);
+    await events.refreshSlotBasedEvent(client, event.id).catch((error) => {
+      console.error('[EVENTO] Falha ao atualizar a saída rápida:', error);
+    });
+    return { event, message: `${event.event_code} publicado no Discord.` };
+  }
   const forumBuilds = await sponsoredCtaBuilds.loadCatalog(client, context.guild);
   const poolBuilds = sponsoredCtaBuilds.attachGuildEmojis(fields.dpsPool.map((weapon) => ({
     key: weapon.weaponKey,
@@ -241,18 +300,21 @@ async function createStaffVisualEvent(client, input) {
 function lastConfiguration(actorId) {
   const previous = eventsRepo.getLastCustomEventConfiguration(actorId);
   if (!previous) return null;
+  const settings = slotBased.get(previous.id);
   const requirement = String(previous.description || '').match(/Requisitos:\s*T(\d)\.(\d)\s*·\s*([^|·]+)(?:\s*·\s*(\d+) IP mínimo)?/i);
   return {
     contentType: previous.content_type,
     title: previous.title,
     description: String(previous.description || '').split(/\s*\|\s*Requisitos:/i)[0],
     location: previous.location,
-    scheduledTime: previous.scheduled_time,
+    scheduledTime: settings?.wait_minutes ? null : previous.scheduled_time,
+    departure: settings?.wait_minutes ? 'quick' : 'scheduled',
+    waitMinutes: settings?.wait_minutes,
     audience: previous.audience,
     lootRules: previous.loot_rules,
     consumables: previous.consumables,
     mount: previous.mount_requirement,
-    dpsPolicy: previous.dps_policy || 'caller',
+    dpsPolicy: settings ? 'by_slot' : previous.dps_policy || 'caller',
     tier: Number(requirement?.[1] || 8),
     enchantment: Number(requirement?.[2] || 1),
     quality: clean(requirement?.[3], 30) || 'Excelente',

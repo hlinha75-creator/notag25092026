@@ -2,6 +2,7 @@ const ids = require('../config/ids');
 const accountLinks = require('../modules/accounts/accountLinks.service');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
+const slotBased = require('../modules/events/slotBasedEvents');
 
 const MAX_PARTICIPANTS = 20;
 const STANDARD_ROLES = new Set(['tank', 'healer', 'support', 'dps']);
@@ -91,7 +92,11 @@ async function changePortalParticipation(client, { discordId, accessLevel = 'gue
     if (!Number.isInteger(numericSlotIndex) || numericSlotIndex <= 0) {
       throw actionError('Escolha uma vaga válida.');
     }
-    const slot = await events.joinCustomEventSlot(interaction, numericEventId, role, numericSlotIndex);
+    if (slotBased.get(numericEventId) && !weaponKey && eventsRepo.listCustomEventSlots(numericEventId)
+      .some((slot) => slot.role === role && slot.slot_index === numericSlotIndex && !slot.build_key)) {
+      throw actionError('Escolha a arma desta vaga na mensagem do evento no Discord.', 409);
+    }
+    const slot = await events.joinCustomEventSlot(interaction, numericEventId, role, numericSlotIndex, weaponKey);
     return {
       action: 'participant',
       role,

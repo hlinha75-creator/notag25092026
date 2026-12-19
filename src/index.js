@@ -166,6 +166,7 @@ client.once('clientReady', () => {
     })
     .catch((error) => console.error('Falha ao reconciliar mensagens de eventos:', error));
   const recurringEventsTask = backgroundTask(() => processRecurringEvents(client), 'Falha ao processar séries de eventos:');
+  const quickDepartureTask = backgroundTask(() => events.refreshDueSlotBasedEvents(client), 'Falha ao atualizar saídas rápidas:');
   const agendaTask = backgroundTask(async () => {
     await events.recoverPersonalizedPublications(client);
     await events.syncPingContentIndex(client);
@@ -173,6 +174,7 @@ client.once('clientReady', () => {
   }, 'Falha ao sincronizar a agenda de eventos:');
   void runTasks([
     recurringEventsTask,
+    quickDepartureTask,
     agendaTask,
     backgroundTask(async () => {
       if (!client.guilds.cache.has(ids.guildId)) return;
@@ -205,6 +207,7 @@ client.once('clientReady', () => {
   ]);
 
   scheduleTaskGroups([
+    { intervalMs: 5_000, tasks: [quickDepartureTask] },
     { intervalMs: 5 * 60_000, tasks: [recurring.guildTaxReminder] },
     { intervalMs: 60_000, tasks: [recurringEventsTask, agendaTask] },
     {
