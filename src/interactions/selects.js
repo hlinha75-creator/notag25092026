@@ -24,6 +24,7 @@ const compositionRules = require('../modules/events/compositionRules');
 const weaponSelectionModes = require('../modules/events/weaponSelectionModes');
 const eventTemplateComponents = require('../modules/events/eventTemplates.components');
 const quickEvent = require('./quickEvent');
+const { cachedGuildEmojis, catalogWeaponEmoji } = require('../modules/events/personalizedCatalog');
 
 function openAdvancedEventType(interaction, contentType, saved, recent) {
   const kind = eventTypes.creationKindFor(contentType);
@@ -66,10 +67,17 @@ async function handleSelect(interaction) {
     if (action === 'family') {
       const family = catalog.families.find((entry) => entry.key === value && catalog.familyRuleForRole(role, entry.key).allowed);
       if (!family) throw new Error('Família indisponível para esta vaga.');
+      const emojis = cachedGuildEmojis(interaction.guild);
       const menu = new StringSelectMenuBuilder()
         .setCustomId(`slot_event:weapon:${id}:${role}:${index}`)
         .setPlaceholder('Escolha a arma')
-        .addOptions(family.weapons.map((weapon) => ({ label: weapon.localizedName || weapon.name, value: weapon.itemId })));
+        .addOptions(family.weapons.map((weapon) => {
+          const emoji = catalogWeaponEmoji(emojis, weapon);
+          return {
+            label: weapon.localizedName || weapon.name, value: weapon.itemId,
+            ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
+          };
+        }));
       return interaction.update({ content: 'Escolha a arma para confirmar a inscrição.', components: [new ActionRowBuilder().addComponents(menu)] });
     }
     if (action !== 'join' && action !== 'weapon') throw new Error('Opção de inscrição inválida.');

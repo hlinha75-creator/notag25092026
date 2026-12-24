@@ -1,4 +1,5 @@
 const roamingSpring = require('../commands/roamingSpring');
+const quickVoiceEvent = require('../commands/quickVoiceEvent');
 const ctaCommand = require('../commands/cta');
 const eventTax = require('../commands/eventTax');
 const ownerBackup = require('../commands/ownerBackup');
@@ -15,6 +16,7 @@ const handlers = [
   [eventTax, 'handleMessage', 'Falha ao consultar arrecadação dos eventos:'],
   [guildTaxNotice, 'handleMessage', 'Falha ao publicar o aviso de CTA e taxas:'],
   [roamingSpring, 'handleMessage', 'Falha ao executar !roamingspring:'],
+  [quickVoiceEvent, 'handleMessage', 'Falha ao executar !quickevent:'],
   [noGuildMemberCommand, 'handleMessage', 'Falha ao executar !noguildmember:'],
   [guildVerification, 'handleDirectNickReply', 'Falha ao tratar resposta de nick por DM:'],
   [missions, 'handleMissionMessage', 'Falha ao transformar mensagem em missao:'],

@@ -3,6 +3,7 @@ const { handleButton } = require('./buttons');
 const { handleModal } = require('./modals');
 const { handleSelect, openAdvancedEventType } = require('./selects');
 const quickEvent = require('./quickEvent');
+const quickVoiceEvent = require('../commands/quickVoiceEvent');
 const eventModels = require('./eventModels');
 const eventSeries = require('./eventSeries');
 const personalizedEvents = require('./personalizedEvents');
@@ -18,6 +19,7 @@ const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interacti
 async function handleInteraction(interaction) {
   try {
     if (interaction.isChatInputCommand()) return await handleCommand(interaction);
+    if (interaction.customId?.startsWith('voice_quick:')) return await quickVoiceEvent.handleInteraction(interaction);
     if (interaction.customId?.startsWith('event_fast:')) {
       return await quickEvent.handle(interaction, openAdvancedEventType);
     }

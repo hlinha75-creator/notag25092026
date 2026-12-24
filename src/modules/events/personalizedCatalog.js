@@ -198,19 +198,30 @@ function deleteDraft(id, owner) {
     .run(String(id), String(owner));
 }
 
-async function guildEmojis(guild) {
-  if (typeof guild?.emojis?.fetch === 'function') await guild.emojis.fetch().catch(() => null);
+function cachedGuildEmojis(guild) {
   return [...(guild?.emojis?.cache?.values?.() || [])].filter((emoji) => emoji.available !== false);
 }
 
-function weaponEmojiCandidates(emojis, weapon) {
-  const targets = [weapon.emoji_name, weapon.name].map(compactName).filter(Boolean);
+async function guildEmojis(guild) {
+  if (typeof guild?.emojis?.fetch === 'function') await guild.emojis.fetch().catch(() => null);
+  return cachedGuildEmojis(guild);
+}
+
+function weaponEmojiCandidates(emojis, weapon, { allowShorterName = true } = {}) {
+  const targets = [weapon.emoji_name, weapon.name, weapon.localizedName].map(compactName).filter(Boolean);
   const exact = emojis.filter((candidate) => targets.includes(compactName(candidate.name)));
   if (exact.length) return exact;
   return emojis.filter((candidate) => {
     const name = compactName(candidate.name);
-    return targets.some((target) => target.length >= 4 && (name.includes(target) || target.includes(name)));
+    return targets.some((target) => target.length >= 4
+      && (name.includes(target) || (allowShorterName && name && target.includes(name))));
   });
+}
+
+function catalogWeaponEmoji(emojis, weapon) {
+  if (!weapon) return null;
+  const candidates = weaponEmojiCandidates(emojis, weapon, { allowShorterName: false });
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 async function resolveWeaponEmoji(guild, weapon, { repair = true, emojis: providedEmojis = null } = {}) {
@@ -257,6 +268,7 @@ function escapeLabel(value) {
 }
 
 module.exports = {
+  cachedGuildEmojis, catalogWeaponEmoji,
   MAX_SLOTS, compactName, deleteDraft, deleteTemplate, deleteWeapon, duplicateTemplate, escapeLabel,
   getDraft, getTemplate, getTemplateSlots, getTemplateWeapons, getWeapon, guildEmojis, imageUrl,
   listTemplates, listWeapons, nameKey, normalizeRole, resolveWeaponEmoji, roles, saveTemplate,
