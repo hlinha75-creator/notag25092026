@@ -334,9 +334,9 @@ function markdownValue(value, fallback = 'Não informado') {
   return text || fallback;
 }
 
-function markdownWeapon(slot, values) {
+function markdownWeapon(slot) {
   const weapon = weaponById(slot.itemId);
-  const label = weapon ? `T${values.tier}.${values.enchantment} ${weaponName(weapon)}` : 'Membro escolhe a arma';
+  const label = weapon ? weaponName(weapon) : 'Membro escolhe a arma';
   const url = /^https?:\/\/\S+$/i.test(slot.buildUrl || '') ? slot.buildUrl : '';
   return `${url ? `[${label}](${url})` : label}${slot.note ? ` · ${markdownValue(slot.note, '')}` : ''}`;
 }
@@ -356,7 +356,7 @@ function eventMarkdown() {
       ];
     }
     const slots = state.slots.filter((slot) => slot.role === role);
-    return [`### ${info.emoji} ${info.label}`, ...slots.map((slot) => `- **${info.label}${slots.length > 1 ? ` ${slot.index}` : ''}:** ${markdownWeapon(slot, values)} — ${bySlot() && slot.memberId?.trim() || 'Livre'}`), ''];
+    return [`### ${info.emoji} ${info.label}`, ...slots.map((slot) => `- **${info.label}${slots.length > 1 ? ` ${slot.index}` : ''}:** ${markdownWeapon(slot)} — ${bySlot() && slot.memberId?.trim() || 'Livre'}`), ''];
   });
   return [
     `## ${type.emoji} ${markdownValue(values.title, 'Evento da Notag')}`,

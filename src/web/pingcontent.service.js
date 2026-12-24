@@ -14,6 +14,7 @@ const series = require('../modules/events/eventSeries.service');
 const { hasAnyRole } = require('../config/permissions');
 const { parseAlbionEventTime } = require('../modules/events/eventReminders.service');
 const slotBased = require('../modules/events/slotBasedEvents');
+const { catalogWeaponEmoji, guildEmojis } = require('../modules/events/personalizedCatalog');
 
 const ROLES = ['tank', 'healer', 'support', 'dps'];
 const QUALITIES = new Set(['Normal', 'Bom', 'Notável', 'Excelente', 'Obra-prima']);
@@ -175,10 +176,16 @@ async function actorContext(client, actorId, fresh = false) {
   return { guild, member, interaction: { client, guild, guildId: guild.id || ids.guildId, member, user: { id: actorId } } };
 }
 
-function slotLabel(slot, fields) {
-  const requirement = `T${fields.tier}.${fields.enchantment}`;
-  const name = fields.bySlot ? slot.weapon.localizedName || slot.weapon.name : slot.weapon.name;
-  return [requirement, name, slot.note].filter(Boolean).join(' · ').slice(0, 80);
+function publicationSlot(slot, fields, emojis) {
+  const name = slot.weapon && ((fields.bySlot && slot.weapon.localizedName) || slot.weapon.name);
+  const emoji = catalogWeaponEmoji(emojis, slot.weapon);
+  return {
+    role: slot.role, index: slot.index,
+    value: name ? [name, slot.note].filter(Boolean).join(' · ').slice(0, 80)
+      : fields.bySlot ? 'Membro escolhe a arma' : '',
+    buildKey: slot.weapon?.itemId || null, buildUrl: slot.buildUrl || null,
+    emojiId: emoji?.id, emojiName: emoji?.name
+  };
 }
 
 function canAccessPingContent(guild, member) {
@@ -189,6 +196,8 @@ async function createStaffVisualEvent(client, input) {
   const fields = validateVisualEventInput(input);
   const context = await actorContext(client, input.actorId);
   const publication = publicationForAudience(fields.audience);
+  const emojis = await guildEmojis(context.guild);
+  const slots = fields.slots.map((slot) => publicationSlot(slot, fields, emojis));
   if (fields.bySlot) {
     if (!/^[\da-f-]{36}$/i.test(input.requestId || '')) throw actionError('O rascunho precisa de uma chave de publicação válida.');
     for (const slot of fields.slots.filter(({ memberId }) => memberId)) {
@@ -215,11 +224,7 @@ async function createStaffVisualEvent(client, input) {
         timeRange: fields.scheduledTime.split(' ').slice(1).join(' '),
         lootRules: fields.lootRules, consumables: fields.consumables, mountRequirement: fields.mount,
         dpsPolicy: 'role_free',
-        slots: fields.slots.map((slot) => ({
-          role: slot.role, index: slot.index,
-          value: slot.weapon ? slotLabel(slot, fields) : 'Membro escolhe a arma',
-          buildKey: slot.weapon?.itemId, buildUrl: slot.buildUrl
-        }))
+        slots
       }
     });
     if (!event.message_id) throw actionError('Publicação pendente. Tente novamente pelo mesmo rascunho.', 409);
@@ -263,13 +268,7 @@ async function createStaffVisualEvent(client, input) {
     lootRules: fields.lootRules,
     consumables: fields.consumables,
     mountRequirement: fields.mount,
-    slots: fields.slots.filter((slot) => slot.role !== 'dps' || fields.dpsPolicy === 'role_free').map((slot) => ({
-      role: slot.role,
-      index: slot.index,
-      value: slot.weapon ? slotLabel(slot, fields) : '',
-      buildKey: slot.weapon?.itemId || null,
-      buildUrl: slot.buildUrl || null
-    })),
+    slots: slots.filter((slot) => slot.role !== 'dps' || fields.dpsPolicy === 'role_free'),
     dpsPool: fields.dpsPool,
     dpsPolicy: fields.dpsPolicy
   });
@@ -278,13 +277,7 @@ async function createStaffVisualEvent(client, input) {
       eventId: event.id,
       buildsChannelId: ids.channels.outpostBuilds,
       buildsChannelName: null,
-      slots: fields.slots.map((slot) => ({
-        role: slot.role,
-        index: slot.index,
-        value: slot.weapon ? slotLabel(slot, fields) : '',
-        buildKey: slot.weapon?.itemId || null,
-        buildUrl: slot.buildUrl || null
-      })),
+      slots,
       compositionMode: fields.dpsPolicy,
       rulesSnapshot: await compositionRules.loadSnapshot(fields.contentType),
       sheetUrl: compositionRules.COMPOSITION_SHEET_URL

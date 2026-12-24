@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { fetchEventMessageChannel, findEventPublication, findStoredEventPublication } = require('./eventPublication');
-const { escapeLabel } = require('./personalizedCatalog');
+const { cachedGuildEmojis, catalogWeaponEmoji, escapeLabel } = require('./personalizedCatalog');
 const slotBased = require('./slotBasedEvents');
 const { findWeapon, familyRuleForRole } = require('./weaponCatalog');
 const { resolvePrimaryUserId } = require('../accounts/accountLinks.service');
@@ -342,7 +342,7 @@ const legacyRaidDescriptionPattern = /^Raid Avalon Full\s*\|\s*DG\s+.+\s*\|\s*Bu
 
 function eventEmbed(event, participants = [], options = {}) {
   const slotEvent = slotBased.get(event.id);
-  if (event.content_type === 'personalized' || slotEvent) return personalizedEventEmbed(event, participants, slotEvent);
+  if (event.content_type === 'personalized' || slotEvent) return personalizedEventEmbed(event, participants, slotEvent, options.client);
   const count = (role) => participants.filter((p) => p.role === role && !p.is_spectator && !p.is_paused).length;
   const elapsed = event.started_at ? formatDuration(Math.floor((Date.now() - Date.parse(event.started_at)) / 1000)) : '0m';
   const raidMeta = repo.getRaidAvalonEventMeta(event.id);
@@ -764,7 +764,24 @@ function runningParticipantsSummary(participants) {
   return visible.join('\n');
 }
 
-function personalizedEventEmbed(event, participants, slotEvent) {
+function slotWeaponLabel(slot, slotEvent) {
+  if (slotEvent && slot.build_key) return slot.slot_label?.replace(/^T[4-8]\.[0-4] · /, '');
+  return slot.slot_label;
+}
+
+function slotGuildEmojis(client) {
+  return cachedGuildEmojis(client?.guilds?.cache?.get(ids.guildId));
+}
+
+function slotDisplayEmoji(slot, emojis, weapon = null) {
+  if (slot.emoji_id && slot.emoji_name) {
+    const cached = emojis.find((entry) => entry.id === slot.emoji_id);
+    return cached || { id: slot.emoji_id, name: slot.emoji_name };
+  }
+  return catalogWeaponEmoji(emojis, weapon);
+}
+
+function personalizedEventEmbed(event, participants, slotEvent, client) {
   const slots = repo.listCustomEventSlots(event.id);
   const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused)
     .map((member) => [`${member.role}:${member.custom_slot_index}`, member]));
@@ -773,13 +790,17 @@ function personalizedEventEmbed(event, participants, slotEvent) {
   const status = event.status === 'running' ? 'Em andamento'
     : event.status === 'created' ? 'Aguardando…' : 'Encerrado';
   const image = repo.getCustomEventMeta(event.id)?.build_image_url;
+  const emojis = slotEvent ? slotGuildEmojis(client) : [];
   const lines = slots.map((slot) => {
-    const emoji = slot.emoji_id && slot.emoji_name ? `<:${slot.emoji_name}:${slot.emoji_id}> ` : '';
     const user = active.get(`${slot.role}:${slot.slot_index}`);
     const weapon = slotEvent && user?.custom_weapon_key && findWeapon(user.custom_weapon_key);
+    const icon = slotDisplayEmoji(slot, emojis, weapon || (slotEvent && findWeapon(slot.build_key)));
+    const emoji = icon ? `<${icon.animated ? 'a' : ''}:${icon.name}:${icon.id}> ` : '';
     const chosen = weapon?.localizedName || weapon?.name;
     const label = `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''}`;
-    return `${emoji}${label} · ${escapeLabel(chosen || slot.slot_label)} — ${user ? `<@${user.discord_id}>` : 'Disponível'}`;
+    const name = escapeLabel(chosen || slotWeaponLabel(slot, slotEvent));
+    const build = slotEvent ? `${label} · ${emoji}${name}` : `${emoji}${label} · ${name}`;
+    return `${build} — ${user ? `<@${user.discord_id}>` : 'Disponível'}`;
   });
   const departure = slotEvent?.closed_reason === 'full' ? 'Grupo completo. Saída agora!'
     : slotEvent?.closed_reason === 'timeout' ? 'Tempo máximo atingido. Saída agora!'
@@ -891,12 +912,17 @@ function eventComponents(event, options = {}) {
 
   rows.push(new ActionRowBuilder().addComponents(buttons));
   if (event.content_type === 'personalized' || slotEvent) {
+    const emojis = slotEvent ? slotGuildEmojis(options.client) : [];
     const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
-      .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => ({
-        label: `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''} · ${slot.slot_label}`.slice(0, 100),
-        value: `${slot.role}:${slot.slot_index}`,
-        ...(slot.emoji_id ? { emoji: { id: slot.emoji_id, name: slot.emoji_name || 'arma' } } : {})
-      })));
+      .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => {
+        const emoji = slotDisplayEmoji(slot, emojis, slotEvent && findWeapon(slot.build_key))
+          || (slot.emoji_id && { id: slot.emoji_id, name: 'arma' });
+        return {
+          label: `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''} · ${slotWeaponLabel(slot, slotEvent)}`.slice(0, 100),
+          value: `${slot.role}:${slot.slot_index}`,
+          ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
+        };
+      }));
     if (slotEvent) select.setCustomId(`slot_event:join:${event.id}`).setDisabled(Boolean(slotEvent.closed_reason));
     rows[0] = new ActionRowBuilder().addComponents(select);
     if (event.status === 'running') {
@@ -1411,7 +1437,7 @@ async function syncEventPublication(client, eventId, { channelId, content, allow
 function eventPublicationPayload(event, participants, channelId = null, client = null) {
   return {
     embeds: [eventEmbed(event, participants, { channelId, client })],
-    components: eventComponents(event)
+    components: eventComponents(event, { client })
   };
 }
 
@@ -1540,7 +1566,7 @@ function eventDetailsPayload(eventId, options = {}) {
   const participants = repo.listParticipants(eventId);
   return {
     embeds: [eventEmbed(event, participants, { client: options.client })],
-    components: eventComponents(event, { viewerCanManage: options.viewerCanManage })
+    components: eventComponents(event, { viewerCanManage: options.viewerCanManage, client: options.client })
   };
 }
 

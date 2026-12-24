@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Tier e emojis nas vagas do criador pelo site
+
+- Produção verificada no commit `a014c5f`, Node v22.23.5. O print mostrou o tier repetido em cada vaga fixa. A origem era o rótulo criado no serviço do site. A renderização do evento por vaga também deixava de consultar os emojis do servidor ao mostrar uma arma escolhida.
+- Na base `41b4716`, `node --test --test-name-pattern 'web publishes fixed' test/quickEvent.test.js` falhou porque as vagas continham `T4.2`. Na correção, a fixture mantém o tier nos requisitos, verifica emoji por nome e apelido, omite emojis ambíguos, atualiza a arma escolhida na inscrição e exibe rótulo antigo sem o tier quando a publicação é atualizada. O teste mantém a cobertura da publicação recuperada após timeout.
+- Windows, Node v22.22.3, SQLite temporário e Discord simulado. `node --test test/quickEvent.test.js test/quickVoiceEvent.test.js test/personalizedEvents.test.js` aprovou 34/34. `npm test` aprovou 255/255. `npm run test:syntax`, `npm run test:repository` e `git diff --check` passaram.
+
 ## `!quickevent` pela call de voz
 
 - Base e produção verificada via `/health`: `a014c5f`, Node v22.23.5 no runtime. O comando não existia no dispatcher nem no roteador. Na versão anterior, `node --test --test-name-pattern 'registers the message' test/quickVoiceEvent.test.js` falhou por ausência do registro.

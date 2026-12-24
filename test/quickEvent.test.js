@@ -73,6 +73,14 @@ test('web publishes fixed and open-weapon slots with initial members, recovers a
       throw new Error('Simulated timeout after acceptance');
     }
   });
+  const emoji = (number, name) => ({ id: String(100000000000000500n + BigInt(number)), name });
+  const [hammer, healer, prism, badonA, badonB, sword] = [
+    emoji(1, 'Martelo'), emoji(2, 'queda_santa'), emoji(3, 'Prisma'),
+    emoji(4, 'badon_azul'), emoji(5, 'badon_verde'), emoji(6, 'broadsword')
+  ];
+  base.guild.emojis = { cache: new Map([hammer, healer, prism, badonA, badonB, sword].map((entry) => [entry.id, entry])) };
+  const guildId = require('../src/config/ids').guildId;
+  base.client.guilds.cache = new Map([[guildId, base.guild]]);
   const healerId = '100000000000000009';
   const input = {
     actorId: userId, contentType: 'roaming', title: 'Roaming 4.2', description: 'Sair do Portal LYM',
@@ -93,13 +101,26 @@ test('web publishes fixed and open-weapon slots with initial members, recovers a
   assert.equal(retry.event.id, event.id);
   assert.equal(records.sends, 1);
   const message = messages.get(event.message_id);
-  assert.match(message.payload.embeds[0].toJSON().description, /2\/7/);
+  const preview = message.payload.embeds[0].toJSON();
+  assert.match(preview.description, /2\/7/);
+  assert.match(preview.description, /Requisitos: T4\.2/);
+  const lines = preview.fields.map((field) => field.value).join('\n');
+  assert.doesNotMatch(lines, /T4\.2/);
+  for (const entry of [hammer, healer, prism]) assert.ok(lines.includes(`<:${entry.name}:${entry.id}>`));
+  for (const entry of [badonA, badonB, sword]) assert.ok(!lines.includes(entry.id));
   const dps = repo.listCustomEventSlots(event.id).filter((slot) => slot.role === 'dps');
   assert.deepEqual(dps.map((slot) => slot.build_key), ['T4_2H_ICECRYSTAL_UNDEAD', 'T4_2H_BOW_KEEPER', null, null]);
+  assert.deepEqual(dps.map((slot) => slot.emoji_id), [prism.id, null, null, null]);
+  assert.equal(message.payload.components[0].toJSON().components[0].options.find((option) => option.value === 'dps:1').emoji.id, prism.id);
+  db.prepare("UPDATE custom_event_slots SET slot_label = 'T4.2 · Prisma' WHERE event_id = ? AND role = 'dps' AND slot_index = 1").run(event.id);
+  await events.refreshSlotBasedEvent(base.client, event.id, true);
+  assert.doesNotMatch(message.payload.embeds[0].toJSON().fields.map(({ value }) => value).join('\n'), /T4\.2/);
+  assert.match(message.payload.components[0].toJSON().components[0].options.find((option) => option.value === 'dps:1').label, /^DPS 1 · Prisma$/);
   const attacker = { ...base, user: { id: '100000000000000011' } };
   await assert.rejects(events.joinCustomEventSlot(attacker, event.id, 'dps', 3), /Escolha uma arma/);
   await events.joinCustomEventSlot(attacker, event.id, 'dps', 3, 'T4_MAIN_SWORD');
   assert.equal(repo.getParticipant({ eventId: event.id, discordId: attacker.user.id }).custom_weapon_key, 'T4_MAIN_SWORD');
+  assert.ok(message.payload.embeds[0].toJSON().fields.some(({ value }) => value.includes(`<:${sword.name}:${sword.id}>`)));
   for (const [i, slot] of [{ role: 'support', index: 1 }, dps[0], dps[1], dps[3]].entries()) {
     const participant = { ...base, user: { id: String(100000000000000021n + BigInt(i)) } };
     await events.joinCustomEventSlot(participant, event.id, slot.role, slot.slot_index ?? slot.index, 'T4_MAIN_SWORD');
