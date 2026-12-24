@@ -1,5 +1,12 @@
 # Testes de regressão
 
+## `!quickevent` pela call de voz
+
+- Base e produção verificada via `/health`: `a014c5f`, Node v22.23.5 no runtime. O comando não existia no dispatcher nem no roteador. Na versão anterior, `node --test --test-name-pattern 'registers the message' test/quickVoiceEvent.test.js` falhou por ausência do registro.
+- O teste em SQLite temporário e Discord simulado cobre grupos de dez e vinte vagas, escolha de 14 pelo caller, rejeição de escolha externa à call, conferência após os cinco segundos com relógio injetado, saída do caller e repetição do comando. A integração usa os serviços de publicação e voz, simula o timeout depois de o Discord aceitar a mensagem e confirma uma publicação, uma sala e sessões apenas de quem foi movido.
+- A seleção e a contagem ficam em memória até a publicação. Após reinício anterior à criação, o caller usa o comando de novo. Uma seleção antiga expira e uma mensagem já registrada para criação não dispara um segundo lançamento. A publicação persistida usa a recuperação existente.
+- Windows e Node v22.22.3: testes de integração `node --test test/quickVoiceEvent.test.js test/messageDispatcher.test.js` 8/8. `npm test` 255/255. `npm run test:syntax`, `npm run test:repository` e `git diff --check` aprovados.
+
 ## Arma opcional em toda vaga livre (18/12/2026)
 
 - A captura de Lucas mostrou “Escolha a arma de Tank 2” na produção. O `/health` confirmou o commit `c60359c`. A mesma exigência aparecia na validação do navegador e da API para Tank, Healer e Suporte.

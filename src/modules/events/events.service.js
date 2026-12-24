@@ -2565,7 +2565,20 @@ async function startEvent(interaction, eventId) {
   });
 }
 
-async function startEventWithGuild({ client, guild, eventId, actorId }) {
+const eventStartsInProgress = new Set();
+
+async function startEventWithGuild(options) {
+  const key = Number(options.eventId);
+  if (eventStartsInProgress.has(key)) throw new Error('Este evento já está iniciando.');
+  eventStartsInProgress.add(key);
+  try {
+    return await startEventOnce(options);
+  } finally {
+    eventStartsInProgress.delete(key);
+  }
+}
+
+async function startEventOnce({ client, guild, eventId, actorId, sourceVoiceId = null }) {
   const event = repo.getEvent(eventId);
   if (!event) throw new Error('Evento nao encontrado.');
   if (event.status !== 'created') throw new Error('Evento nao pode ser iniciado.');
@@ -2589,7 +2602,7 @@ async function startEventWithGuild({ client, guild, eventId, actorId }) {
     const member = guild.members.cache?.get(participant.discord_id)
       || await guild.members.fetch(participant.discord_id).catch(() => null);
     const connectedChannelId = member?.voice?.channelId || member?.voice?.channel?.id || null;
-    if (!connectedChannelId) continue;
+    if (!connectedChannelId || (sourceVoiceId && connectedChannelId !== sourceVoiceId)) continue;
     const moved = await member.voice.setChannel(voice.id)
       .then(() => true)
       .catch((error) => {

@@ -55,6 +55,7 @@ O evento interativo é publicado em <#1526954695938019490>, e o bot copia a imag
 - **!backup completo** inclui um SQLite consistente da mesma leitura, compactado como `.sqlite.gz` e acompanhado de SHA-256. Se houver partes numeradas, reúna todas na mesma pasta, combine a partir da parte `.001` e descompacte o gzip. A área de backups do bot não é usada para essa exportação.
 - **!avisotaxas** publica o aviso de CTA e taxas em **#avisos**, com confirmação de leitura. A cada 24 horas, o bot substitui os lembretes no tópico do aviso e menciona os membros pendentes. Staff, ADM e dono podem publicar e usar `!pausaravisotaxas` para suspender os lembretes.
 - **!roamingspring** entra pelo dispatcher de mensagens e segue as permissões e regras do comando.
+- **!quickevent** cria um evento em `#ping-content` e começa após cinco segundos. Requer permissão para criar eventos e presença na voz. O caller é Tank; os demais entram como DPS. Até sete DPS usam dez vagas e de oito em diante usam vinte. Acima de 14 DPS, o caller seleciona 14 antes da contagem.
 - **npm run audit:channels** é a ferramenta CLI de inventário de canais.
 - **npm run rename:channels** mostra a prévia de alterações. A execução com --apply altera canais e exige autorização operacional.
 
