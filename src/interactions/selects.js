@@ -36,56 +36,84 @@ function openAdvancedEventType(interaction, contentType, saved, recent) {
   return showEventTemplateModal(interaction, kind, null, contentType);
 }
 
-async function handleSelect(interaction) {
-  const [scope, action, id, messageId, extra] = interaction.customId.split(':');
-  if (scope === 'slot_event') {
-    const slotEvents = require('../modules/events/slotBasedEvents');
-    const catalog = require('../modules/events/weaponCatalog');
-    const eventId = Number(id);
-    const event = eventsRepo.getEvent(eventId);
-    const settings = slotEvents.get(eventId);
-    if (!event || !settings || settings.closed_reason || !['created', 'running'].includes(event.status)) {
-      return interaction.reply({ content: 'Inscrições encerradas.', flags: MessageFlags.Ephemeral });
-    }
-    await events.assertEventAudience(interaction, event);
-    const value = interaction.values[0];
-    const [role, index] = action === 'join' ? value.split(':') : [messageId, extra];
-    const slot = eventsRepo.listCustomEventSlots(eventId).find((entry) => entry.role === role && entry.slot_index === Number(index));
-    if (!slot) throw new Error('Esta vaga não existe.');
-    if (action === 'join' && !slot.build_key) {
-      const menu = new StringSelectMenuBuilder()
-        .setCustomId(`slot_event:family:${id}:${role}:${index}`)
-        .setPlaceholder('Escolha a família da arma')
-        .addOptions(catalog.families.filter((family) => catalog.familyRuleForRole(role, family.key).allowed)
-          .map((family) => ({ label: family.label, value: family.key })));
+async function handleSlotEvent(interaction) {
+  const [, action, id, messageId, extra] = interaction.customId.split(':');
+  const slotEvents = require('../modules/events/slotBasedEvents');
+  const catalog = require('../modules/events/weaponCatalog');
+  const eventId = Number(id);
+  const event = eventsRepo.getEvent(eventId);
+  const settings = slotEvents.get(eventId);
+  if (!event || !settings || settings.closed_reason || !['created', 'running'].includes(event.status)) {
+    return interaction.reply({ content: 'Inscrições encerradas.', flags: MessageFlags.Ephemeral });
+  }
+  await events.assertEventAudience(interaction, event);
+  const value = interaction.values?.[0];
+  let role = messageId;
+  let index = extra;
+  if (action === 'role') {
+    const choices = events.slotRoleChoices(eventId, role, interaction.user.id, interaction.client);
+    if (!choices.length) return interaction.reply({ content: 'Esta função está sem vagas livres.', flags: MessageFlags.Ephemeral });
+    if (choices.length > 1) {
+      const select = new StringSelectMenuBuilder()
+        .setCustomId(`slot_event:pick:${id}:${role}`)
+        .setPlaceholder('Escolha sua vaga')
+        .addOptions(choices);
       return interaction.reply({
-        content: 'Escolha a família da arma para esta vaga.',
-        components: [new ActionRowBuilder().addComponents(menu)],
+        content: 'Escolha uma das vagas desta função.',
+        components: [new ActionRowBuilder().addComponents(select)],
         flags: MessageFlags.Ephemeral
       });
     }
-    if (action === 'family') {
-      const family = catalog.families.find((entry) => entry.key === value && catalog.familyRuleForRole(role, entry.key).allowed);
-      if (!family) throw new Error('Família indisponível para esta vaga.');
-      const emojis = cachedGuildEmojis(interaction.guild);
-      const menu = new StringSelectMenuBuilder()
-        .setCustomId(`slot_event:weapon:${id}:${role}:${index}`)
-        .setPlaceholder('Escolha a arma')
-        .addOptions(family.weapons.map((weapon) => {
-          const emoji = catalogWeaponEmoji(emojis, weapon);
-          return {
-            label: weapon.localizedName || weapon.name, value: weapon.itemId,
-            ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
-          };
-        }));
-      return interaction.update({ content: 'Escolha a arma para confirmar a inscrição.', components: [new ActionRowBuilder().addComponents(menu)] });
-    }
-    if (action !== 'join' && action !== 'weapon') throw new Error('Opção de inscrição inválida.');
-    if (action === 'weapon') await interaction.deferUpdate();
-    else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    await events.joinCustomEventSlot(interaction, eventId, role, Number(index), action === 'weapon' ? value : null);
-    return interaction.editReply({ content: 'Inscrição confirmada.', components: [] });
+    [, index] = choices[0].value.split(':');
+  } else if (action === 'join' || action === 'pick') {
+    [role, index] = value.split(':');
+    if (action === 'pick' && role !== messageId) throw new Error('Vaga de outra função.');
   }
+  const slot = eventsRepo.listCustomEventSlots(eventId).find((entry) => entry.role === role && entry.slot_index === Number(index));
+  if (!slot) throw new Error('Esta vaga não existe.');
+  const initial = action === 'join' || action === 'role';
+  if (action === 'pick' && !events.slotRoleChoices(eventId, role, interaction.user.id, interaction.client)
+    .some((choice) => choice.value === value)) {
+    return interaction.reply({ content: 'Essa vaga acabou de ser ocupada. Escolha outra.', flags: MessageFlags.Ephemeral });
+  }
+  if ((initial || action === 'pick') && !slot.build_key) {
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId(`slot_event:family:${id}:${role}:${index}`)
+      .setPlaceholder('Escolha a família da arma')
+      .addOptions(catalog.families.filter((family) => catalog.familyRuleForRole(role, family.key).allowed)
+        .map((family) => ({ label: family.label, value: family.key })));
+    const payload = {
+      content: 'Escolha a família da arma para esta vaga.',
+      components: [new ActionRowBuilder().addComponents(menu)]
+    };
+    return initial ? interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }) : interaction.update(payload);
+  }
+  if (action === 'family') {
+    const family = catalog.families.find((entry) => entry.key === value && catalog.familyRuleForRole(role, entry.key).allowed);
+    if (!family) throw new Error('Família indisponível para esta vaga.');
+    const emojis = cachedGuildEmojis(interaction.guild);
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId(`slot_event:weapon:${id}:${role}:${index}`)
+      .setPlaceholder('Escolha a arma')
+      .addOptions(family.weapons.map((weapon) => {
+        const emoji = catalogWeaponEmoji(emojis, weapon);
+        return {
+          label: weapon.localizedName || weapon.name, value: weapon.itemId,
+          ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
+        };
+      }));
+    return interaction.update({ content: 'Escolha a arma para confirmar a inscrição.', components: [new ActionRowBuilder().addComponents(menu)] });
+  }
+  if (!initial && action !== 'pick' && action !== 'weapon') throw new Error('Opção de inscrição inválida.');
+  if (initial) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  else await interaction.deferUpdate();
+  await events.joinCustomEventSlot(interaction, eventId, role, Number(index), action === 'weapon' ? value : null);
+  return interaction.editReply({ content: 'Inscrição confirmada.', components: [] });
+}
+
+async function handleSelect(interaction) {
+  const [scope, action, id, messageId, extra] = interaction.customId.split(':');
+  if (scope === 'slot_event') return handleSlotEvent(interaction);
   if (['auction_channel_select', 'faq_tutorial', 'poll'].includes(scope)) {
     return pausedFeatureReply(interaction);
   }
@@ -625,6 +653,7 @@ async function handleSelect(interaction) {
 }
 
 module.exports = {
+  handleSlotEvent,
   handleSelect,
   openAdvancedEventType
 };

@@ -342,7 +342,8 @@ const legacyRaidDescriptionPattern = /^Raid Avalon Full\s*\|\s*DG\s+.+\s*\|\s*Bu
 
 function eventEmbed(event, participants = [], options = {}) {
   const slotEvent = slotBased.get(event.id);
-  if (event.content_type === 'personalized' || slotEvent) return personalizedEventEmbed(event, participants, slotEvent, options.client);
+  if (slotEvent) return slotEventEmbed(event, participants, slotEvent, options.client);
+  if (event.content_type === 'personalized') return personalizedEventEmbed(event, participants);
   const count = (role) => participants.filter((p) => p.role === role && !p.is_spectator && !p.is_paused).length;
   const elapsed = event.started_at ? formatDuration(Math.floor((Date.now() - Date.parse(event.started_at)) / 1000)) : '0m';
   const raidMeta = repo.getRaidAvalonEventMeta(event.id);
@@ -764,8 +765,8 @@ function runningParticipantsSummary(participants) {
   return visible.join('\n');
 }
 
-function slotWeaponLabel(slot, slotEvent) {
-  if (slotEvent && slot.build_key) return slot.slot_label?.replace(/^T[4-8]\.[0-4] · /, '');
+function slotWeaponLabel(slot) {
+  if (slot.build_key) return slot.slot_label?.replace(/^T[4-8]\.[0-4] · /, '');
   return slot.slot_label;
 }
 
@@ -781,7 +782,67 @@ function slotDisplayEmoji(slot, emojis, weapon = null) {
   return catalogWeaponEmoji(emojis, weapon);
 }
 
-function personalizedEventEmbed(event, participants, slotEvent, client) {
+function slotCompositionFields(slots, active, emojis) {
+  return eventRoles.flatMap((role) => {
+    const group = slots.filter((slot) => slot.role === role);
+    if (!group.length) return [];
+    let occupied = 0;
+    let free = 0;
+    const lines = [];
+    for (const slot of group) {
+      const player = active.get(`${role}:${slot.slot_index}`);
+      if (!player && !slot.build_key) {
+        free++;
+        continue;
+      }
+      if (player) occupied++;
+      const weapon = findWeapon(slot.build_key || player?.custom_weapon_key);
+      const icon = slotDisplayEmoji(slot, emojis, weapon);
+      const emoji = icon ? `<${icon.animated ? 'a' : ''}:${icon.name}:${icon.id}> ` : '';
+      const label = slot.build_key ? slotWeaponLabel(slot) : weapon?.localizedName || weapon?.name || 'Arma a definir';
+      const index = group.length > 1 ? `**${slot.slot_index}.** ` : '';
+      lines.push(`${index}${emoji}${escapeLabel(label)} — ${player ? `<@${player.discord_id}>` : 'Livre'}`);
+    }
+    if (free) lines.push(`${free === 1 ? '1 vaga livre' : `${free} vagas livres`} · Escolha a arma ao entrar`);
+    const heading = `${roleEmoji(role)} ${roleButtonLabel(role)} (${occupied}/${group.length})`;
+    return embedLinesFields(heading, lines, 'Livre').map((field) => ({ ...field, inline: role !== 'dps' }));
+  });
+}
+
+function slotEventEmbed(event, participants, slotEvent, client) {
+  const slots = repo.listCustomEventSlots(event.id);
+  const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused && member.custom_slot_index != null)
+    .map((member) => [`${member.role}:${member.custom_slot_index}`, member]));
+  const start = parseAlbionEventTime(event.scheduled_time);
+  const status = event.status === 'running' ? 'Em andamento'
+    : event.status !== 'created' ? 'Encerrado'
+      : start ? `Início <t:${Math.floor(start.getTime() / 1000)}:R>` : 'Aguardando…';
+  const departure = slotEvent.closed_reason === 'full' ? 'Grupo completo. Saída agora!'
+    : slotEvent.closed_reason === 'timeout' ? 'Tempo máximo atingido. Saída agora!'
+      : slotEvent.manually_reopened ? 'Inscrições reabertas pelo caller'
+        : slotEvent.wait_minutes
+          ? (slotEvent.deadline_at ? `Saída ao lotar ou <t:${Math.floor(slotEvent.deadline_at / 1000)}:R>` : `Saída ao lotar ou em até ${slotEvent.wait_minutes} min`)
+          : status;
+  const image = repo.getCustomEventMeta(event.id)?.build_image_url;
+  const percentage = slots.length ? Math.round(100 * active.size / slots.length) : 0;
+  const filled = slots.length ? Math.min(10, Math.floor(10 * active.size / slots.length)) : 0;
+  const embed = new EmbedBuilder().setTitle(event.title)
+    .setDescription([
+      `**${departure} (${active.size}/${slots.length})**`,
+      event.location && `📍 ${event.location}`,
+      `👑 Caller: <@${event.creator_id}>`,
+      event.description?.slice(0, 1000), image && `[Builds](${image})`
+    ].filter(Boolean).join('\n'))
+    .addFields(...slotCompositionFields(slots, active, slotGuildEmojis(client)), {
+      name: `Inscritos · ${active.size}/${slots.length}`,
+      value: `${'🟩'.repeat(filled)}${'⬛'.repeat(10 - filled)} ${percentage}%`,
+      inline: false
+    });
+  if (image) embed.setImage(image);
+  return embed;
+}
+
+function personalizedEventEmbed(event, participants) {
   const slots = repo.listCustomEventSlots(event.id);
   const active = new Map(participants.filter((member) => !member.is_spectator && !member.is_paused)
     .map((member) => [`${member.role}:${member.custom_slot_index}`, member]));
@@ -790,33 +851,37 @@ function personalizedEventEmbed(event, participants, slotEvent, client) {
   const status = event.status === 'running' ? 'Em andamento'
     : event.status === 'created' ? 'Aguardando…' : 'Encerrado';
   const image = repo.getCustomEventMeta(event.id)?.build_image_url;
-  const emojis = slotEvent ? slotGuildEmojis(client) : [];
   const lines = slots.map((slot) => {
     const user = active.get(`${slot.role}:${slot.slot_index}`);
-    const weapon = slotEvent && user?.custom_weapon_key && findWeapon(user.custom_weapon_key);
-    const icon = slotDisplayEmoji(slot, emojis, weapon || (slotEvent && findWeapon(slot.build_key)));
-    const emoji = icon ? `<${icon.animated ? 'a' : ''}:${icon.name}:${icon.id}> ` : '';
-    const chosen = weapon?.localizedName || weapon?.name;
-    const label = `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''}`;
-    const name = escapeLabel(chosen || slotWeaponLabel(slot, slotEvent));
-    const build = slotEvent ? `${label} · ${emoji}${name}` : `${emoji}${label} · ${name}`;
-    return `${build} — ${user ? `<@${user.discord_id}>` : 'Disponível'}`;
+    const emoji = slot.emoji_id && slot.emoji_name ? `<:${slot.emoji_name}:${slot.emoji_id}> ` : '';
+    return `${emoji}${roleButtonLabel(slot.role)} · ${escapeLabel(slot.slot_label)} — ${user ? `<@${user.discord_id}>` : 'Disponível'}`;
   });
-  const departure = slotEvent?.closed_reason === 'full' ? 'Grupo completo. Saída agora!'
-    : slotEvent?.closed_reason === 'timeout' ? 'Tempo máximo atingido. Saída agora!'
-      : slotEvent?.manually_reopened ? 'Inscrições reabertas pelo caller'
-      : slotEvent?.wait_minutes
-        ? (slotEvent.deadline_at ? `Saída ao lotar ou <t:${Math.floor(slotEvent.deadline_at / 1000)}:R>` : `Saída ao lotar ou em até ${slotEvent.wait_minutes} min`)
-        : `${when} ${status}`;
   const embed = new EmbedBuilder().setTitle(event.title)
     .setDescription([
-      `**${departure} (${active.size}/${slots.length})**`,
-      slotEvent && event.location ? `📍 ${event.location}` : null,
+      `**${when} ${status} (${active.size}/${slots.length})**`,
       event.description?.slice(0, 1000), image && `[Builds](${image})`
     ].filter((line) => line != null).join('\n'))
     .addFields(embedLinesFields('Vagas', lines, 'Nenhuma vaga.'));
   if (image) embed.setImage(image);
   return embed;
+}
+
+function slotRoleChoices(eventId, role, userId, client) {
+  const emojis = slotGuildEmojis(client);
+  const owners = new Map(repo.listParticipants(eventId)
+    .filter((player) => player.role === role && !player.is_paused && !player.is_spectator)
+    .map((player) => [player.custom_slot_index, player.discord_id]));
+  return repo.listCustomEventSlots(eventId)
+    .filter((slot) => slot.role === role && (!owners.has(slot.slot_index) || owners.get(slot.slot_index) === userId))
+    .map((slot) => {
+      const emoji = slotDisplayEmoji(slot, emojis, findWeapon(slot.build_key));
+      return {
+        label: `${roleButtonLabel(role)} ${slot.slot_index} · ${slotWeaponLabel(slot)}`.slice(0, 100),
+        value: `${role}:${slot.slot_index}`,
+        description: owners.has(slot.slot_index) ? 'Sua vaga atual' : 'Livre',
+        ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
+      };
+    });
 }
 
 function eventComponents(event, options = {}) {
@@ -912,19 +977,21 @@ function eventComponents(event, options = {}) {
 
   rows.push(new ActionRowBuilder().addComponents(buttons));
   if (event.content_type === 'personalized' || slotEvent) {
-    const emojis = slotEvent ? slotGuildEmojis(options.client) : [];
-    const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
-      .setPlaceholder('Escolher vaga').addOptions(repo.listCustomEventSlots(event.id).map((slot) => {
-        const emoji = slotDisplayEmoji(slot, emojis, slotEvent && findWeapon(slot.build_key))
-          || (slot.emoji_id && { id: slot.emoji_id, name: 'arma' });
-        return {
-          label: `${roleButtonLabel(slot.role)}${slotEvent ? ` ${slot.slot_index}` : ''} · ${slotWeaponLabel(slot, slotEvent)}`.slice(0, 100),
+    const slots = repo.listCustomEventSlots(event.id);
+    if (slotEvent) {
+      rows[0] = new ActionRowBuilder().addComponents(eventRoles.map((role) => new ButtonBuilder()
+        .setCustomId(`slot_event:role:${event.id}:${role}`)
+        .setLabel(roleButtonLabel(role)).setEmoji(roleButtonEmoji(role)).setStyle(roleConfigs[role].style)
+        .setDisabled(Boolean(slotEvent.closed_reason) || !slots.some((slot) => slot.role === role))));
+    } else {
+      const select = new StringSelectMenuBuilder().setCustomId(`personalized:join:${event.id}`)
+        .setPlaceholder('Escolher vaga').addOptions(slots.map((slot) => ({
+          label: `${roleButtonLabel(slot.role)} · ${slot.slot_label}`.slice(0, 100),
           value: `${slot.role}:${slot.slot_index}`,
-          ...(emoji ? { emoji: { id: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) } } : {})
-        };
-      }));
-    if (slotEvent) select.setCustomId(`slot_event:join:${event.id}`).setDisabled(Boolean(slotEvent.closed_reason));
-    rows[0] = new ActionRowBuilder().addComponents(select);
+          ...(slot.emoji_id ? { emoji: { id: slot.emoji_id, name: slot.emoji_name || 'arma' } } : {})
+        })));
+      rows[0] = new ActionRowBuilder().addComponents(select);
+    }
     if (event.status === 'running') {
       rows.splice(1, 0, new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`event:manage_players:${event.id}:main`).setLabel('Gerenciar jogadores').setStyle(ButtonStyle.Secondary)
@@ -937,7 +1004,7 @@ function eventComponents(event, options = {}) {
         new ButtonBuilder().setCustomId(`event:reopen_slots:${event.id}:main`).setLabel('Reabrir inscrições').setStyle(ButtonStyle.Secondary)
       ));
     }
-    if (!slotEvent && repo.listCustomEventSlots(event.id).some((slot) => slot.build_url)) {
+    if (!slotEvent && slots.some((slot) => slot.build_url)) {
       rows.splice(1, 0, new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`personalized:icons:${event.id}`).setLabel('Ver ícones das armas').setStyle(ButtonStyle.Secondary)
       ));
@@ -4171,6 +4238,7 @@ function closeParticipantOpenSession(eventId, discordId, leftAt) {
 }
 
 module.exports = {
+  slotRoleChoices,
   assertEventAudience,
   refreshSlotBasedEvent,
   refreshDueSlotBasedEvents,

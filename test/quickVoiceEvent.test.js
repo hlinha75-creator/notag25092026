@@ -179,7 +179,15 @@ test('publishes and starts once through the real services after a Discord public
   assert.ok(repo.getOpenVoiceSession({ eventId: event.id, discordId: message.author.id }));
   assert.equal(repo.getOpenVoiceSession({ eventId: event.id, discordId: f.dps[1] }), undefined);
   assert.equal(repo.listParticipants(event.id).length, 3);
-  assert.match([...stored.values()].find((sent) => sent.id === event.message_id).payload.embeds[0].toJSON().description, /3\/10/);
+  const payload = stored.get(event.message_id).payload;
+  const embed = payload.embeds[0].toJSON();
+  assert.match(embed.description, /3\/10/);
+  assert.match(embed.description, /Em andamento/);
+  assert.match(embed.description, /Caller.*<@100000000000000001>/);
+  assert.match(embed.fields[3].name, /DPS \(2\/7\)/);
+  assert.match(embed.fields[3].value, /5 vagas livres/);
+  assert.equal(embed.fields[3].value.match(/escolha a arma/gi)?.length, 1);
+  assert.deepEqual(payload.components[0].toJSON().components.map((button) => button.emoji.name), ['Tank', 'Healer', 'Support', 'DPS']);
   await assert.rejects(require('../src/modules/events/events.service').startEventWithGuild({
     client: message.client, guild: message.guild, eventId: event.id, actorId: message.author.id
   }), /nao pode ser iniciado/);
