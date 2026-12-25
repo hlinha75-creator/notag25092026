@@ -111,26 +111,48 @@ test('web publishes fixed and open-weapon slots with initial members, recovers a
   const dps = repo.listCustomEventSlots(event.id).filter((slot) => slot.role === 'dps');
   assert.deepEqual(dps.map((slot) => slot.build_key), ['T4_2H_ICECRYSTAL_UNDEAD', 'T4_2H_BOW_KEEPER', null, null]);
   assert.deepEqual(dps.map((slot) => slot.emoji_id), [prism.id, null, null, null]);
-  assert.equal(message.payload.components[0].toJSON().components[0].options.find((option) => option.value === 'dps:1').emoji.id, prism.id);
+  const buttons = message.payload.components[0].toJSON().components;
+  assert.deepEqual(buttons.map((button) => button.label), ['Tank', 'Healer', 'Suporte', 'DPS']);
+  assert.deepEqual(buttons.map((button) => button.emoji.name), ['Tank', 'Healer', 'Support', 'DPS']);
+  assert.deepEqual(preview.fields.slice(0, 4).map((field) => field.inline), [true, true, true, false]);
+  assert.match(preview.fields[0].name, /<:Tank:\d+> Tank \(1\/1\)/);
+  assert.match(preview.fields[3].name, /DPS \(0\/4\)/);
+  assert.match(preview.fields.at(-1).value, /29%/);
+  const visitor = { ...base, user: { id: '100000000000000105' } };
+  const occupied = await act(visitor, buttons[0].custom_id, { button: true });
+  assert.match(occupied.reply.content, /sem vagas/i);
+  const choices = await act(visitor, buttons[3].custom_id, { button: true });
+  const menu = choices.reply.components[0].toJSON().components[0];
+  assert.equal(menu.options.length, 4);
+  assert.equal(menu.options.find((option) => option.value === 'dps:1').emoji.id, prism.id);
   db.prepare("UPDATE custom_event_slots SET slot_label = 'T4.2 · Prisma' WHERE event_id = ? AND role = 'dps' AND slot_index = 1").run(event.id);
   await events.refreshSlotBasedEvent(base.client, event.id, true);
   assert.doesNotMatch(message.payload.embeds[0].toJSON().fields.map(({ value }) => value).join('\n'), /T4\.2/);
-  assert.match(message.payload.components[0].toJSON().components[0].options.find((option) => option.value === 'dps:1').label, /^DPS 1 · Prisma$/);
+  const updated = await act(visitor, buttons[3].custom_id, { button: true });
+  assert.match(updated.reply.components[0].toJSON().components[0].options.find((option) => option.value === 'dps:1').label, /^DPS 1 · Prisma$/);
   const attacker = { ...base, user: { id: '100000000000000011' } };
   await assert.rejects(events.joinCustomEventSlot(attacker, event.id, 'dps', 3), /Escolha uma arma/);
   await events.joinCustomEventSlot(attacker, event.id, 'dps', 3, 'T4_MAIN_SWORD');
   assert.equal(repo.getParticipant({ eventId: event.id, discordId: attacker.user.id }).custom_weapon_key, 'T4_MAIN_SWORD');
   assert.ok(message.payload.embeds[0].toJSON().fields.some(({ value }) => value.includes(`<:${sword.name}:${sword.id}>`)));
-  for (const [i, slot] of [{ role: 'support', index: 1 }, dps[0], dps[1], dps[3]].entries()) {
+  const direct = await act(visitor, buttons[2].custom_id, { button: true });
+  assert.match(direct.payload.content, /Inscrição confirmada/);
+  assert.equal(repo.getParticipant({ eventId: event.id, discordId: visitor.user.id }).role, 'support');
+  const stale = await act({ ...base, user: { id: '100000000000000028' } }, menu.custom_id, { values: ['dps:3'] });
+  assert.match(stale.reply.content, /ocupada/);
+  for (const [i, slot] of [dps[0], dps[1], dps[3]].entries()) {
     const participant = { ...base, user: { id: String(100000000000000021n + BigInt(i)) } };
     await events.joinCustomEventSlot(participant, event.id, slot.role, slot.slot_index ?? slot.index, 'T4_MAIN_SWORD');
   }
   assert.equal(slotBased.get(event.id).closed_reason, 'full');
+  assert.ok(message.payload.components[0].toJSON().components.every((button) => button.disabled));
+  assert.match(message.payload.embeds[0].toJSON().fields.at(-1).value, /100%/);
   assert.match(message.payload.embeds[0].toJSON().description, /Grupo completo.*7\/7/);
   await assert.rejects(events.joinCustomEventSlot(attacker, event.id, 'dps', 3, 'T4_MAIN_SWORD'), /encerradas/);
   assert.equal(slotBased.reopen(event.id), true);
   await events.refreshSlotBasedEvent(base.client, event.id);
   assert.equal(slotBased.get(event.id).closed_reason, null);
+  assert.ok(message.payload.components[0].toJSON().components.every((button) => !button.disabled));
 });
 
 test('any open slot can be published without a weapon and asks the member to pick one before joining', async () => {
@@ -150,7 +172,7 @@ test('any open slot can be published without a weapon and asks the member to pic
   const publication = messages.get(event.message_id);
   assert.match(publication.payload.embeds[0].toJSON().description, /0\/4/);
   assert.ok(repo.listCustomEventSlots(event.id).every((slot) => slot.build_key === null));
-  const pick = await act(base, `slot_event:join:${event.id}`, { values: ['tank:1'] });
+  const pick = await act(base, `slot_event:role:${event.id}:tank`, { button: true });
   assert.match(pick.reply.content, /família/);
   assert.equal(repo.listParticipants(event.id).length, 0);
   await assert.rejects(events.joinCustomEventSlot(base, event.id, 'tank', 1), /arma válida/);
@@ -161,6 +183,35 @@ test('any open slot can be published without a weapon and asks the member to pic
   assert.match(confirmation.payload.content, /Inscrição confirmada/);
   assert.equal(repo.getParticipant({ eventId: event.id, discordId: userId }).custom_weapon_key, 'T4_MAIN_HAMMER');
   assert.match(JSON.stringify(publication.payload.embeds[0].toJSON()), /Martelo/);
+});
+
+test('twenty fixed slots split safely, and simultaneous requests cannot take the same slot twice', async () => {
+  const { base, messages } = fakeDiscord();
+  const slots = Array.from({ length: 20 }, (_, i) => ({
+    role: 'dps', index: i + 1, itemId: 'T4_MAIN_SWORD', note: 'A'.repeat(60)
+  }));
+  const { event } = await createStaffVisualEvent(base.client, {
+    actorId: userId, contentType: 'roaming', title: 'Vinte vagas', location: 'Portal LYM',
+    audience: 'public', tier: 4, enchantment: 2, dpsPolicy: 'by_slot', waitMinutes: 15,
+    requestId: '230a6b80-9a50-4bfb-8f48-ce86924dee73', slots: JSON.stringify(slots)
+  });
+  const message = messages.get(event.message_id);
+  const embed = message.payload.embeds[0].toJSON();
+  assert.ok(embed.fields.length >= 3);
+  assert.ok(embed.fields.every((field) => field.value.length <= 1024));
+  assert.match(embed.fields.map((field) => field.value).join('\n'), /\*\*20\.\*\*/);
+  const buttons = message.payload.components[0].toJSON().components;
+  assert.deepEqual(buttons.map((button) => button.disabled), [true, true, true, false]);
+  const result = await act(base, buttons[3].custom_id, { button: true });
+  const menu = result.reply.components[0].toJSON().components[0];
+  assert.equal(menu.options.length, 20);
+  const other = { ...base, user: { id: '100000000000000031' } };
+  const results = await Promise.allSettled([base, other].map((interaction) =>
+    events.joinCustomEventSlot(interaction, event.id, 'dps', 20)));
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.match(results.find((result) => result.status === 'rejected').reason.message, /ocupada/);
+  assert.equal(repo.listParticipants(event.id).length, 1);
+  assert.match(message.payload.embeds[0].toJSON().fields.at(-1).value, /5%/);
 });
 
 test('persisted deadline closes an incomplete group when background processing resumes', () => {

@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Composição por função e botões de inscrição
+
+- Base e produção no commit `5af8a24`. A captura do `!quickevent` mostrou uma linha repetida por vaga de arma livre. A publicação pela call e pelo site por vaga compartilhava a lista do Personalizado e substituía os quatro botões pelo seletor geral.
+- Na base, `node --test --test-name-pattern 'web publishes fixed|any open slot|publishes and starts once' test/quickEvent.test.js test/quickVoiceEvent.test.js` falhou nos três cenários. Com a correção, as fixtures isoladas verificam o agrupamento, a barra de inscritos, o caller, os quatro emojis, as armas predefinidas e de escolha livre e os menus privados. O ensaio com vinte vagas divide campos longos e comprova que só um jogador ocupa a vaga disputada. A seleção antiga ainda é aceita pelo roteador.
+- Windows, Node v22.22.3, SQLite temporário, Discord simulado. `node --test test/quickEvent.test.js test/quickVoiceEvent.test.js test/personalizedEvents.test.js test/pingContentIndex.test.js` aprovou 36/36. `npm test` aprovou 256/256. `npm run test:syntax`, `npm run test:repository` e `git diff --check` passaram. A disposição das colunas no Discord real depende da largura do cliente e precisa de conferência visual.
+
 ## Tier e emojis nas vagas do criador pelo site
 
 - Produção verificada no commit `a014c5f`, Node v22.23.5. O print mostrou o tier repetido em cada vaga fixa. A origem era o rótulo criado no serviço do site. A renderização do evento por vaga também deixava de consultar os emojis do servidor ao mostrar uma arma escolhida.
