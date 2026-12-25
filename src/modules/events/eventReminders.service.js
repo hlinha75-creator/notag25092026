@@ -11,6 +11,7 @@ const reminderPhases = [
   { key: '0', minutes: 0, lowerBoundMinutes: -10 }
 ];
 const roleLabels = { tank: 'Tank', healer: 'Healer', support: 'Suporte', dps: 'DPS' };
+const sendingQuickWarnings = new Set();
 const worldBossSlotLabels = {
   main_tank: 'Main Tank',
   main_heal: 'Main Healer',
@@ -35,6 +36,12 @@ async function checkEventStartWarnings(client) {
   const guild = await client.guilds.fetch(ids.guildId).catch(() => null);
   if (!guild) return;
   for (const event of events) {
+    if (repo.isQuickVoiceEvent(event.id)) {
+      await notifyQuickVoiceStart(client, event).catch((error) => {
+        console.error(`Falha ao avisar o início rápido de ${event.event_code}:`, error);
+      });
+      continue;
+    }
     const startAt = parseAlbionEventTime(event.scheduled_time);
     if (!startAt) continue;
     const msUntilStart = startAt.getTime() - Date.now();
@@ -116,8 +123,35 @@ async function removeEventRoleFromMember(guild, event, discordId) {
   }
 }
 
-async function sendEventReminder(client, event, phase) {
-  const missingSlots = eventMissingSlots(event);
+async function notifyQuickVoiceStart(client, event) {
+  if (event.status !== 'running' || !event.voice_channel_id || sendingQuickWarnings.has(event.id)) return;
+  const started = Date.parse(event.started_at);
+  if (!Number.isFinite(started) || Date.now() - started >= 10 * 60_000) return;
+  sendingQuickWarnings.add(event.id);
+  try {
+    await sendEventReminder(client, event, '0', { quickVoice: true });
+  } finally {
+    sendingQuickWarnings.delete(event.id);
+  }
+}
+
+function quickVoiceSummary(event) {
+  const active = repo.listParticipants(event.id).filter((player) =>
+    !player.is_spectator && !player.is_paused && player.custom_slot_index != null);
+  const missingSlots = [];
+  let capacity = 0;
+  for (const [role, label] of Object.entries(roleLabels)) {
+    const total = Number(event[`${role}_slots`] || 0);
+    capacity += total;
+    const missing = total - active.filter((player) => player.role === role).length;
+    if (missing > 0) missingSlots.push(`${missing} ${label}`);
+  }
+  return { missingSlots, count: `${active.length}/${capacity}` };
+}
+
+async function sendEventReminder(client, event, phase, { quickVoice = false } = {}) {
+  const summary = quickVoice ? quickVoiceSummary(event) : { missingSlots: eventMissingSlots(event) };
+  const { missingSlots } = summary;
   let dispatchCount = 0;
   const destinations = reminderDestinations(event, phase);
 
@@ -125,7 +159,7 @@ async function sendEventReminder(client, event, phase) {
     if (repo.hasReminderDispatch({ eventId: event.id, phase, channelId: destination.channelId })) continue;
     const channel = await client.channels.fetch(destination.channelId).catch(() => null);
     const message = await channel?.send(eventReminderPayload(event, phase, {
-      missingSlots, roleIds: destination.roleIds
+      ...summary, roleIds: destination.roleIds, quickVoice
     })).catch((error) => {
       console.error(`Falha ao enviar lembrete ${event.event_code} em ${destination.channelId}:`, error);
       return null;
@@ -144,7 +178,7 @@ async function sendEventReminder(client, event, phase) {
     scheduleReminderDeletion(client, event.id, destination.channelId, message.id);
   }
 
-  dispatchCount += await sendSubscriberDms(client, event, phase, missingSlots);
+  dispatchCount += await sendSubscriberDms(client, event, phase, { ...summary, quickVoice });
   if (phase === '10') repo.updateEvent(event.id, { reminder_10_sent: 1 });
   if (phase === '0') repo.updateEvent(event.id, { reminder_start_sent: 1 });
   if (dispatchCount > 0) {
@@ -165,6 +199,16 @@ function eventReminderPayload(event, phase, options = {}) {
   const roleIds = options.roleIds || [];
   const mentions = roleIds.map((roleId) => `<@&${roleId}>`).join(' ');
   const missingSlots = options.missingSlots || eventMissingSlots(event);
+  if (options.quickVoice) {
+    return {
+      content: [
+        `⚡ **Evento rápido em andamento · ${options.count}**`,
+        missingSlots.length ? `**Faltam:** ${missingSlots.join(', ')}` : '✅ **Grupo completo**',
+        [`🔊 <#${event.voice_channel_id}>`, publicationUrl && `[Abrir evento](${publicationUrl})`].filter(Boolean).join(' · ')
+      ].join('\n'),
+      allowedMentions: { parse: [] }
+    };
+  }
   const title = String(event.title || 'EVENTO').toLocaleUpperCase('pt-BR');
   const availability = missingSlots.length
     ? `🧩 **${formatMissingSlots(missingSlots)}**`
@@ -264,7 +308,7 @@ function eventNotificationType(event) {
   return 'common';
 }
 
-async function sendSubscriberDms(client, event, phase, missingSlots) {
+async function sendSubscriberDms(client, event, phase, summary) {
   const subscribers = notificationPreferences.listSubscribers(eventNotificationType(event), phase);
   const registeredIds = new Set(
     repo.listParticipants(event.id)
@@ -280,7 +324,7 @@ async function sendSubscriberDms(client, event, phase, missingSlots) {
       continue;
     }
     const user = await client.users.fetch(subscriber.discord_id).catch(() => null);
-    if (user) await user.send(eventReminderPayload(event, phase, { missingSlots, roleIds: [] })).catch(() => null);
+    if (user) await user.send(eventReminderPayload(event, phase, { ...summary, roleIds: [] })).catch(() => null);
     notificationPreferences.markDmSent({ eventId: event.id, phase, discordId: subscriber.discord_id });
     attempts += 1;
   }
@@ -373,6 +417,7 @@ function eventTempRoleName(event) {
 }
 
 module.exports = {
+  notifyQuickVoiceStart,
   addEventRoleToMember,
   checkEventStartWarnings,
   cleanupExpiredEventTempRoles,

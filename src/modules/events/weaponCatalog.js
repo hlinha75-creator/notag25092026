@@ -1,4 +1,5 @@
 const localizedWeaponNames = {
+  T4_MAIN_MACE_HELL: 'Incubus',
   T4_MAIN_HAMMER: 'Martelo',
   T4_2H_HOLYSTAFF_HELL: 'Queda Santa',
   T4_MAIN_CURSEDSTAFF_AVALON: 'Chama Sombra',

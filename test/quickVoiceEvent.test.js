@@ -9,6 +9,73 @@ process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'not
 const ids = require('../src/config/ids');
 require('../src/database/migrate').migrate();
 
+test('waiting events warn after 30 minutes, survive restart and expire only after five more minutes', async () => {
+  const db = require('../src/database/connection').getDatabase();
+  let events = require('../src/modules/events/events.service');
+  const repo = require('../src/modules/events/events.repository');
+  const base = Date.UTC(2026, 11, 25, 23, 50);
+  const create = db.prepare(`INSERT INTO events
+    (event_code, creator_id, title, scheduled_time, message_id, created_at)
+    VALUES (?, '123', 'Teste', ?, '555', '2026-12-25 23:00:00')`);
+  const first = create.run('waiting1', '25/12/2026 23:50').lastInsertRowid;
+  const second = create.run('waiting2', 'Ao lotar').lastInsertRowid;
+  db.prepare('INSERT INTO slot_based_events(event_id, wait_minutes, deadline_at) VALUES (?,15,?)')
+    .run(second, base + 15 * 60000);
+  const notices = [];
+  const client = {
+    user: { id: '999' },
+    users: { fetch: async () => ({ send: async payload => {
+      notices.push(payload.content);
+      return { id: '456' };
+    } }) },
+    guilds: { fetch: async () => null },
+    channels: { fetch: async () => null }
+  };
+  const tick = minutes => events.checkEventStartWarnings(client, base + minutes * 60000);
+  await tick(29);
+  assert.equal(notices.length, 0);
+  await Promise.all([tick(30), tick(30)]);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /5 minutos/);
+  delete require.cache[require.resolve('../src/modules/events/events.service')];
+  events = require('../src/modules/events/events.service');
+  await tick(34);
+  assert.equal(repo.getEvent(first).status, 'created');
+  await tick(35);
+  await tick(36);
+  assert.match(repo.getEvent(first).cancel_reason, /Não realizado/);
+  assert.equal(repo.getEvent(first).started_at, null);
+  assert.equal(repo.getReview(first), undefined);
+  await tick(44);
+  assert.equal(notices.length, 1);
+  await tick(45);
+  assert.equal(notices.length, 2);
+  repo.updateEvent(second, { status: 'running', started_at: new Date(base + 46 * 60000).toISOString() });
+  await tick(50);
+  assert.equal(repo.getEvent(second).status, 'running');
+  const third = create.run('waiting3', '23:50').lastInsertRowid;
+  client.users.fetch = async () => { throw Object.assign(new Error('DM bloqueada'), { code: 50007 }); };
+  client.channels.fetch = async () => ({ send: async () => { throw new Error('Sem acesso'); } });
+  await tick(51);
+  assert.equal(repo.getEvent(third).status, 'created');
+  client.channels.fetch = async () => ({
+    isTextBased: () => true, messages: { fetch: async () => null }, send: async () => ({ id: '789' })
+  });
+  await tick(60);
+  await tick(64);
+  assert.equal(repo.getEvent(third).status, 'created');
+  await tick(65);
+  await tick(66);
+  assert.equal(repo.getEvent(third).status, 'cancelled');
+  const outcomes = db.prepare("SELECT metadata FROM audit_logs WHERE type = 'event_not_held'").all();
+  assert.equal(outcomes.length, 2);
+  for (const row of outcomes) {
+    const outcome = JSON.parse(row.metadata);
+    assert.equal(outcome.lootTotal, 0);
+    assert.equal(outcome.payment, false);
+  }
+});
+
 test('!quickevent registers the message command and the selection handler', () => {
   assert.match(fs.readFileSync(path.join(__dirname, '../src/interactions/messageDispatcher.js'), 'utf8'), /quickVoiceEvent/);
   assert.match(fs.readFileSync(path.join(__dirname, '../src/interactions/router.js'), 'utf8'), /quickVoiceEvent/);
@@ -130,6 +197,14 @@ test('publishes and starts once through the real services after a Discord public
   const moved = [];
   const botId = '100000000000000200';
   const eventVoiceId = '100000000000000201';
+  const chat = [];
+  const chatChannel = {
+    id: ids.channels.notagChat,
+    send: async (payload) => {
+      chat.push(payload);
+      return { id: '100000000000000210' };
+    }
+  };
   let publications = 0;
   let voiceCreates = 0;
   let count = 0;
@@ -163,7 +238,9 @@ test('publishes and starts once through the real services after a Discord public
     }
   };
   message.client.user = { id: botId };
-  message.client.channels.fetch = async (id) => id === channel.id ? channel : null;
+  message.guild.emojis = { cache: new Map([['1517096493457342474', { id: '1517096493457342474', name: 'Incubus' }]]) };
+  message.client.guilds = { cache: new Map([[ids.guildId, message.guild]]), fetch: async () => message.guild };
+  message.client.channels.fetch = async (id) => id === channel.id ? channel : id === chatChannel.id ? chatChannel : null;
   const command = require('../src/commands/quickVoiceEvent').createHandler({ wait: async () => {} });
   await command.handleMessage(message);
   await command.handleMessage(message);
@@ -175,6 +252,16 @@ test('publishes and starts once through the real services after a Discord public
   assert.equal(publications, 1);
   assert.equal(voiceCreates, 1);
   assert.equal(event.status, 'running');
+  const reminders = require('../src/modules/events/eventReminders.service');
+  await reminders.checkEventStartWarnings(message.client);
+  await reminders.checkEventStartWarnings(message.client);
+  assert.equal(chat.length, 1);
+  assert.match(chat[0].content, /3\/10/);
+  assert.match(chat[0].content, /1 Healer.*1 Suporte.*5 DPS/);
+  assert.ok(chat[0].content.includes(`<#${eventVoiceId}>`));
+  assert.ok(chat[0].content.includes(`/${event.message_channel_id}/${event.message_id}`));
+  assert.ok(!chat[0].content.includes(ids.channels.waitingVoice));
+  assert.doesNotMatch(chat[0].content, /Membro escolhe a arma/);
   assert.deepEqual(moved.sort(), [[message.author.id, eventVoiceId], [f.dps[0], eventVoiceId]].sort());
   assert.ok(repo.getOpenVoiceSession({ eventId: event.id, discordId: message.author.id }));
   assert.equal(repo.getOpenVoiceSession({ eventId: event.id, discordId: f.dps[1] }), undefined);
@@ -183,11 +270,17 @@ test('publishes and starts once through the real services after a Discord public
   const embed = payload.embeds[0].toJSON();
   assert.match(embed.description, /3\/10/);
   assert.match(embed.description, /Em andamento/);
+  assert.match(embed.description, /botão da sua função/i);
+  assert.doesNotMatch(embed.description, /menu de vagas/);
   assert.match(embed.description, /Caller.*<@100000000000000001>/);
   assert.match(embed.fields[3].name, /DPS \(2\/7\)/);
   assert.match(embed.fields[3].value, /5 vagas livres/);
   assert.equal(embed.fields[3].value.match(/escolha a arma/gi)?.length, 1);
   assert.deepEqual(payload.components[0].toJSON().components.map((button) => button.emoji.name), ['Tank', 'Healer', 'Support', 'DPS']);
+  const caller = { client: message.client, user: message.author, guild: message.guild, member: message.member };
+  await require('../src/modules/events/events.service').joinCustomEventSlot(caller, event.id, 'tank', 1, 'T4_MAIN_MACE_HELL');
+  const composition = stored.get(event.message_id).payload.embeds[0].toJSON();
+  assert.match(composition.fields[0].value, /<:Incubus:1517096493457342474> Incubus/);
   await assert.rejects(require('../src/modules/events/events.service').startEventWithGuild({
     client: message.client, guild: message.guild, eventId: event.id, actorId: message.author.id
   }), /nao pode ser iniciado/);
