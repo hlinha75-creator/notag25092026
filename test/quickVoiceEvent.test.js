@@ -270,6 +270,8 @@ test('publishes and starts once through the real services after a Discord public
   const embed = payload.embeds[0].toJSON();
   assert.match(embed.description, /3\/10/);
   assert.match(embed.description, /Em andamento/);
+  assert.ok(embed.description.includes(`<#${eventVoiceId}>`));
+  assert.ok(!embed.description.includes(voice.name));
   assert.match(embed.description, /botão da sua função/i);
   assert.doesNotMatch(embed.description, /menu de vagas/);
   assert.match(embed.description, /Caller.*<@100000000000000001>/);

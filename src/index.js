@@ -114,6 +114,10 @@ client.on('shardResume', (shardId, replayedEvents) => {
 });
 
 client.once('clientReady', () => {
+  if (env.nodeEnv === 'production' && require('./runtime/buildInfo').readBuildInfo()?.variant === 'release') {
+    require('./modules/events/emojiPanel').ensurePanel(client.guilds.cache.get(ids.guildId))
+      .catch(error => console.error('Falha ao preparar #emoji:', error));
+  }
   console.log(`Notag bot online como ${client.user.tag}`);
   client.application.commands.set(commandDefinitions, ids.guildId)
     .then(() => console.log(`Comandos slash sincronizados na guild ${ids.guildId}.`))

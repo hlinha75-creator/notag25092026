@@ -776,11 +776,12 @@ function slotGuildEmojis(client) {
 }
 
 function slotDisplayEmoji(slot, emojis, weapon = null) {
+  if (weapon) return catalogWeaponEmoji(emojis, weapon);
   if (slot.emoji_id && slot.emoji_name) {
     const cached = emojis.find((entry) => entry.id === slot.emoji_id);
     return cached || { id: slot.emoji_id, name: slot.emoji_name };
   }
-  return catalogWeaponEmoji(emojis, weapon);
+  return null;
 }
 
 function slotCompositionFields(slots, active, emojis) {
@@ -830,7 +831,9 @@ function slotEventEmbed(event, participants, slotEvent, client) {
   const embed = new EmbedBuilder().setTitle(event.title)
     .setDescription([
       `**${departure} (${active.size}/${slots.length})**`,
-      event.location && `📍 ${event.location}`,
+      event.voice_channel_id && event.status === 'running' && repo.isQuickVoiceEvent(event.id)
+        ? `🔊 Call ativa · <#${event.voice_channel_id}>`
+        : event.location && `📍 ${event.location}`,
       `👑 Caller: <@${event.creator_id}>`,
       event.description?.slice(0, 1000), image && `[Builds](${image})`
     ].filter(Boolean).join('\n'))

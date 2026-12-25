@@ -18,6 +18,7 @@ const { safeDeferReply, safeEditReply, safeReply } = require('../utils/interacti
 
 async function handleInteraction(interaction) {
   try {
+    if (interaction.customId?.startsWith('icons:')) return await require('../modules/events/emojiPanel').handle(interaction);
     if (interaction.isChatInputCommand()) return await handleCommand(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('slot_event:role:')) return await handleSlotEvent(interaction);
     if (interaction.customId?.startsWith('voice_quick:')) return await quickVoiceEvent.handleInteraction(interaction);

@@ -1,5 +1,13 @@
 # Testes de regressão
 
+## Painel privado de emojis e call do evento rápido
+
+- Verificação local com `npm test` (260/260), `npm run test:syntax` (265 arquivos), `npm run test:repository` e `git diff --check`. A revisão da galeria no cliente Discord depende da publicação da versão com o painel.
+
+- Na produção da main após o PR #31, o cartão rápido ainda imprimia o local de origem. A busca parcial por nome podia atribuir a besta de repetição à besta comum. Os ícones salvos na publicação tinham precedência sobre a revisão da staff.
+- Na base, `node --test test/emojiPanel.test.js test/quickVoiceEvent.test.js` falhou nos três casos iniciais (vínculo ausente, besta incorreta, sala de origem). A simulação de timeout após envio também falhou antes da recuperação pelo histórico da mensagem. Com a correção, o painel recupera a publicação, rejeita canal público e usuário sem cargo, valida a revisão e conserva a escolha por ID ao renomear. Emoji apagado fica pendente. O teste da call confere a menção da sala criada pelo evento.
+- Windows, Node 22.22.3, SQLite temporário e Discord simulado. Migração 102 aditiva. Em produção, verificar o snapshot anterior à migração e o espaço livre. Após o envio, conferir o painel no canal privado, escolher família e arma, comparar a referência e o emoji e testar a call no cartão.
+
 ## Evento rápido e tolerância de início
 
 - Histórico de problemas na base e produção `150148f`. O aviso usava o texto de cada vaga como arma e apontava para a espera. A composição ainda orientava usar o menu antigo. A arma Incubus Mace não tinha o alias curto Incubus. O verificador de horários excluía eventos com prazo de lotação e não registrava a tolerância do caller.

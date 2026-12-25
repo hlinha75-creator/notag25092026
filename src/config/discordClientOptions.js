@@ -16,6 +16,7 @@ function createDiscordClientOptions() {
   return {
     intents: [
       GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildExpressions,
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessages,
