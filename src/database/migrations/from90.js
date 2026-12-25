@@ -242,5 +242,25 @@ module.exports = [
         );
       `);
     }
+  },
+  {
+    version: 102,
+    name: 'weapon_emoji_links',
+    up(db) {
+      db.exec(`
+        CREATE TABLE weapon_emoji_links (
+          item_id TEXT PRIMARY KEY,
+          emoji_id TEXT UNIQUE,
+          revision INTEGER NOT NULL,
+          edited_by TEXT NOT NULL,
+          edited_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE weapon_emoji_panel (
+          guild_id TEXT PRIMARY KEY,
+          channel_id TEXT NOT NULL,
+          message_id TEXT
+        );
+      `);
+    }
   }
 ];

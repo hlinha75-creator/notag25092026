@@ -16,6 +16,7 @@ module.exports = {
     noTag: '1495210632839172107'
   },
   channels: {
+    emoji: '1586126152240734218',
     createEvent: '1481397653316178022',
     participate: '1481397657065754797',
     pingContent: '1515475884193222767',

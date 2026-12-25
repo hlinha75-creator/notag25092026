@@ -218,10 +218,23 @@ function weaponEmojiCandidates(emojis, weapon, { allowShorterName = true } = {})
   });
 }
 
+function weaponLink(itemId) {
+  return getDatabase().prepare('SELECT * FROM weapon_emoji_links WHERE item_id = ?').get(itemId);
+}
+
 function catalogWeaponEmoji(emojis, weapon) {
   if (!weapon) return null;
-  const candidates = weaponEmojiCandidates(emojis, weapon, { allowShorterName: false });
-  return candidates.length === 1 ? candidates[0] : null;
+  const link = weapon.itemId && weaponLink(weapon.itemId);
+  if (link?.emoji_id) return emojis.find(e => e.id === link.emoji_id) || null;
+  const names = [weapon.name, weapon.localizedName].map(compactName).filter(Boolean);
+  const candidates = emojis.filter(e => {
+    const name = compactName(e.name);
+    if (weapon.itemId && /^T\d+_/i.test(e.name)) return e.name.toUpperCase().replace(/^T\d+_/, 'T4_') === weapon.itemId;
+    return names.includes(name) || names.includes(name.replace(/^0/, ''));
+  });
+  if (candidates.length !== 1) return null;
+  if (weapon.itemId && getDatabase().prepare('SELECT 1 FROM weapon_emoji_links WHERE emoji_id = ?').get(candidates[0].id)) return null;
+  return candidates[0];
 }
 
 async function resolveWeaponEmoji(guild, weapon, { repair = true, emojis: providedEmojis = null } = {}) {
@@ -269,6 +282,7 @@ function escapeLabel(value) {
 
 module.exports = {
   cachedGuildEmojis, catalogWeaponEmoji,
+  weaponLink,
   MAX_SLOTS, compactName, deleteDraft, deleteTemplate, deleteWeapon, duplicateTemplate, escapeLabel,
   getDraft, getTemplate, getTemplateSlots, getTemplateWeapons, getWeapon, guildEmojis, imageUrl,
   listTemplates, listWeapons, nameKey, normalizeRole, resolveWeaponEmoji, roles, saveTemplate,
