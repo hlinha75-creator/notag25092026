@@ -336,6 +336,29 @@ function listPendingWarningEvents() {
     .all();
 }
 
+function isQuickVoiceEvent(eventId) {
+  return Boolean(getDatabase().prepare(`
+    SELECT 1 FROM event_creation_requests WHERE event_id = ? AND request_id GLOB 'voice-quick:*'
+  `).get(eventId));
+}
+
+function listWaitingEvents() {
+  return getDatabase().prepare(`
+    SELECT e.*, s.deadline_at, s.wait_minutes
+    FROM events e LEFT JOIN slot_based_events s ON s.event_id = e.id
+    WHERE e.status = 'created' AND e.started_at IS NULL AND e.ended_at IS NULL
+      AND e.voice_channel_id IS NULL AND e.message_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM event_reviews WHERE event_id = e.id)
+  `).all();
+}
+
+function reminderSentAt(eventId, phase, channelId) {
+  return getDatabase().prepare(`
+    SELECT sent_at FROM event_reminder_dispatches
+    WHERE event_id = ? AND phase = ? AND channel_id = ?
+  `).get(eventId, phase, channelId)?.sent_at;
+}
+
 function listPendingReminderEvents() {
   return getDatabase()
     .prepare(`
@@ -355,12 +378,12 @@ function hasReminderDispatch({ eventId, phase, channelId }) {
   `).get(eventId, String(phase), String(channelId)));
 }
 
-function markReminderDispatch({ eventId, phase, channelId, messageId }) {
+function markReminderDispatch({ eventId, phase, channelId, messageId, sentAt = null }) {
   return getDatabase().prepare(`
     INSERT OR IGNORE INTO event_reminder_dispatches
-      (event_id, phase, channel_id, message_id)
-    VALUES (?, ?, ?, ?)
-  `).run(eventId, String(phase), String(channelId), messageId || null);
+      (event_id, phase, channel_id, message_id, sent_at)
+    VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+  `).run(eventId, String(phase), String(channelId), messageId || null, sentAt);
 }
 
 function clearEventReminderDispatches(eventId) {
@@ -1153,6 +1176,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  isQuickVoiceEvent,
   listUnconfirmedPersonalizedEvents,
   sumApprovedEventTax,
   assertEventTemplateRevision,
@@ -1213,6 +1237,8 @@ module.exports = {
   listExpiredReviewChannels,
   listPendingWarningEvents,
   listPendingReminderEvents,
+  listWaitingEvents,
+  reminderSentAt,
   listParticipants,
   listRaidAvalonCareer,
   listRaidAvalonCareerByWeapon,

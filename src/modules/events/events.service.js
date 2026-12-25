@@ -33,10 +33,11 @@ const customEventWeaponCatalog = require('./customEventWeaponCatalog.service');
 const sponsoredCtaBuilds = require('./sponsoredCtaBuilds.service');
 const {
   addEventRoleToMember,
-  checkEventStartWarnings,
+  checkEventStartWarnings: checkScheduledWarnings,
   deleteWarningMessage,
   ensureEventTempRole,
   eventReminderPayload,
+  notifyQuickVoiceStart,
   parseAlbionEventTime,
   removeEventRoleFromMember,
   removeWarningRole
@@ -2659,6 +2660,86 @@ async function startEvent(interaction, eventId) {
 }
 
 const eventStartsInProgress = new Set();
+const waitingChecks = new Set();
+const minuteMs = 60000;
+
+function waitingReference(event) {
+  if (event.wait_minutes) return event.deadline_at;
+  const time = String(event.scheduled_time || '').trim();
+  if (!/\b\d{1,2}(?::\d{2}|h\b)/i.test(time)) return null;
+  const created = new Date(event.created_at.includes('T') ? event.created_at : event.created_at.replace(' ', 'T') + 'Z');
+  const start = parseAlbionEventTime(time, created);
+  if (!start || !Number.isFinite(created.getTime())) return null;
+  const date = time.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
+  if (date && (start.getUTCDate() !== Number(date[1]) || start.getUTCMonth() + 1 !== Number(date[2]))) return null;
+  if (start < created && !date) start.setUTCDate(start.getUTCDate() + 1);
+  if (start < created && date && !date[3] && created - start > 180 * 86400000) {
+    start.setUTCFullYear(start.getUTCFullYear() + 1);
+  }
+  return start.getTime();
+}
+
+async function checkEventStartWarnings(client, now) {
+  for (const event of repo.listWaitingEvents()) {
+    const reference = waitingReference(event);
+    if (!reference || (now ?? Date.now()) < reference + 30 * minuteMs) continue;
+    if (waitingChecks.has(event.id) || eventStartsInProgress.has(event.id)) continue;
+    waitingChecks.add(event.id);
+    try {
+      await checkLateEvent(client, event, reference, now);
+    } catch (error) {
+      console.error(`Falha ao verificar atraso de ${event.event_code}:`, error);
+    } finally {
+      waitingChecks.delete(event.id);
+    }
+  }
+  await checkScheduledWarnings(client);
+}
+
+async function checkLateEvent(client, event, reference, now) {
+  const caller = event.takeover_by || event.creator_id;
+  const phase = `waiting:${reference}`;
+  const warned = repo.reminderSentAt(event.id, phase, caller);
+  if (!warned) {
+    const content = `<@${caller}> **${event.title}** ainda aguarda início. Inicie em até 5 minutos ou o evento será marcado como **Não realizado**, com loot zero e sem pagamento.`;
+    const payload = { content, allowedMentions: { parse: [], users: [caller] } };
+    let message;
+    try {
+      const user = await client.users.fetch(caller);
+      message = await user.send(payload);
+    } catch (error) {
+      if (error.code !== 50007) throw error;
+      const channel = await client.channels.fetch(event.message_channel_id);
+      if (!channel) throw error;
+      message = await channel.send(payload);
+    }
+    repo.markReminderDispatch({ eventId: event.id, phase, channelId: caller, messageId: message.id,
+      sentAt: new Date(now ?? Date.now()).toISOString() });
+    return;
+  }
+  const sentAt = Date.parse(warned);
+  if (!Number.isFinite(sentAt) || (now ?? Date.now()) - sentAt < 5 * minuteMs) return;
+  const reason = 'Não realizado — Não teve gente o suficiente';
+  const closed = transaction(() => {
+    const current = repo.getEvent(event.id);
+    if (eventStartsInProgress.has(event.id) || current?.status !== 'created' || current.started_at ||
+        current.voice_channel_id || current.ended_at || repo.getReview(event.id) ||
+        current.scheduled_time !== event.scheduled_time || !repo.reminderSentAt(event.id, phase, caller)) return false;
+    repo.updateEvent(event.id, { status: 'cancelled', cancel_reason: reason, cancelled_by: client.user.id,
+      ended_at: new Date(now ?? Date.now()).toISOString() });
+    audit.createAuditLog({ type: 'event_not_held', actorId: client.user.id, targetId: String(event.id),
+      reason, metadata: { eventCode: event.event_code, creatorId: caller, lootTotal: 0, netLoot: 0, payment: false } });
+    return true;
+  })();
+  if (!closed) return;
+  await safeSend(client, ids.channels.bankLogs, {
+    content: `**${event.event_code} · ${event.title}** — ${reason}. Caller: <@${caller}>. Loot: 0 · Sem pagamento.`,
+    allowedMentions: { parse: [] }
+  });
+  await deleteWarningMessage(client, event);
+  await deleteEventMessage(client, event.id);
+  if (event.warning_role_id) await removeWarningRole(await client.guilds.fetch(ids.guildId), event);
+}
 
 async function startEventWithGuild(options) {
   const key = Number(options.eventId);
@@ -2708,6 +2789,11 @@ async function startEventOnce({ client, guild, eventId, actorId, sourceVoiceId =
   }
 
   audit.createAuditLog({ type: 'event_started', actorId, targetId: String(eventId), afterValue: voice.id });
+  if (repo.isQuickVoiceEvent(eventId)) {
+    await notifyQuickVoiceStart(client, startedEvent).catch((error) => {
+      console.error(`[EVENTO] Falha no aviso de início de ${event.event_code}:`, error);
+    });
+  }
   await refreshEventMessage(client, eventId);
   return voice;
 }

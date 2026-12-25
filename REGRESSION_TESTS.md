@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Evento rápido e tolerância de início
+
+- Histórico de problemas na base e produção `150148f`. O aviso usava o texto de cada vaga como arma e apontava para a espera. A composição ainda orientava usar o menu antigo. A arma Incubus Mace não tinha o alias curto Incubus. O verificador de horários excluía eventos com prazo de lotação e não registrava a tolerância do caller.
+- Antes das respectivas correções, `node --test --test-name-pattern 'publishes and starts once' test/quickVoiceEvent.test.js` falhou na mensagem e `node --test --test-name-pattern 'waiting events' test/quickVoiceEvent.test.js` encontrou zero avisos em vez de um. Agora `node --test test/quickVoiceEvent.test.js` passa nos oito casos. SQLite temporário e Discord simulado cobrem envio parcial, repetição, emoji Incubus, sala de destino, virada de dia UTC, recarga do serviço, falha de entrega, início durante a tolerância e auditoria única com loot zero sem revisão.
+- Windows, Node 22.22.3, `npm ci --no-audit --no-fund`, `npm test` (257/257), `npm run test:syntax` (263 arquivos), `npm run test:repository` (341 arquivos) e `git diff --check` aprovados. O aviso fica persistido por evento, horário e caller. Falha de envio mantém o evento aguardando para nova tentativa. O encerramento usa o estado cancelado com motivo Não realizado e auditoria própria.
+
 ## Composição por função e botões de inscrição
 
 - Base e produção no commit `5af8a24`. A captura do `!quickevent` mostrou uma linha repetida por vaga de arma livre. A publicação pela call e pelo site por vaga compartilhava a lista do Personalizado e substituía os quatro botões pelo seletor geral.

@@ -41,7 +41,7 @@ function eventFields(request, voice, dps, startsAt) {
   return {
     requestId: requestKey(request.message),
     title: 'Evento rápido',
-    description: 'Inscritos automaticamente pela sala de voz. Escolha sua arma no menu de vagas.',
+    description: 'Inscritos automaticamente pela sala de voz. Clique no botão da sua função para escolher a arma.',
     location: voice.name,
     scheduledTime: `${day} ${time}`,
     tankSlots: counts.tank,
