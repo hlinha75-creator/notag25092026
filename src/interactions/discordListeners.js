@@ -39,6 +39,10 @@ function registerDiscordListeners(client, { mandatoryVoiceTask }) {
     });
   });
   client.on('interactionCreate', handleInteraction);
+  client.on('messageReactionAdd', (reaction, user) => {
+    require('../modules/events/emojiPanel').react(reaction, user)
+      .catch(error => console.error('Falha ao vincular emoji por reação:', error));
+  });
   client.on('channelDelete', temporaryVoice.handleChannelDelete);
   client.on('messageCreate', handleMessageCreate);
 }

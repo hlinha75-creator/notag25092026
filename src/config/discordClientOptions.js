@@ -20,6 +20,7 @@ function createDiscordClientOptions() {
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.DirectMessages,
       GatewayIntentBits.MessageContent
     ],
@@ -39,7 +40,7 @@ function createDiscordClientOptions() {
         keepOverLimit: keepClientUser
       }
     }),
-    partials: [Partials.Channel, Partials.Message],
+    partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
     sweepers: {
       ...Options.DefaultSweeperSettings,
       messages: {

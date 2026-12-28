@@ -3651,6 +3651,8 @@ const approveEventPayment = transaction(({ eventId, actorId }) => {
 });
 
 async function deleteEventMessage(client, eventId) {
+  const notices = require('./quickNotice');
+  await notices.cleanup(client, eventId).catch(notices.report);
   const event = repo.getEvent(eventId);
   if (!event?.message_id) {
     if (isPingContentChannel(event?.message_channel_id)) await syncPingContentIndex(client);

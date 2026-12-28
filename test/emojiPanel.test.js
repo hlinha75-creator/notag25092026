@@ -30,7 +30,7 @@ test('generic crossbow never uses a repeating crossbow icon', () => {
   assert.equal(catalogWeaponEmoji([{ id: '123', name: 'T8_2H_REPEATINGCROSSBOW' }], crossbow), null);
 });
 
-test('staff review compares both images, reuses the channel and rejects unauthorized edits', async () => {
+test('admin review compares images, reuses the channel and checks access again on reaction', async () => {
   const panel = require('../src/modules/events/emojiPanel');
   const ids = require('../src/config/ids');
   const { Collection } = require('discord.js');
@@ -55,8 +55,9 @@ test('staff review compares both images, reuses the channel and rejects unauthor
       throw new Error('Timeout após o envio');
     } };
   channels.set(channel.id, channel);
-  await assert.rejects(panel.ensurePanel(guild), /privado/);
-  channel.permissionsFor = () => ({ has: () => false });
+  channel.type = 2;
+  await assert.rejects(panel.ensurePanel(guild), /texto/);
+  channel.type = 0;
   await assert.rejects(panel.ensurePanel(guild), /Timeout/);
   await panel.ensurePanel(guild);
   await panel.ensurePanel(guild);
@@ -70,6 +71,8 @@ test('staff review compares both images, reuses the channel and rejects unauthor
   const click = (action, value) => panel.handle({ ...i, customId: 'icons:' + action, values: [value] });
   assert.match((await click('save:' + weapon.itemId + ':2:222')).content, /exclusivo/);
   i.member.roles.cache.set(ids.roles.staff, true);
+  assert.match((await click('family', 'hammer')).content, /exclusivo/);
+  i.member.roles.cache.set(ids.roles.adm, true);
   const family = await click('family', 'hammer');
   assert.equal(family.components[1].components[0].options.length, 8);
   const page = await click('weapon', weapon.itemId);
@@ -81,4 +84,20 @@ test('staff review compares both images, reuses the channel and rejects unauthor
   await click(confirmation.components[2].components[0].custom_id.slice(6));
   assert.equal(catalogWeaponEmoji(icons, weapon).id, '222');
   assert.equal(sends, 1);
+  let prompt;
+  channel.send = async payload => {
+    prompt = payload;
+    return { id: '555', delete: async () => {} };
+  };
+  await click('react:' + weapon.itemId + ':3');
+  assert.match(prompt.content, /Reaja/);
+  const reaction = { message: { id: '555', guild, channelId: channel.id, delete: async () => {} }, emoji: icons[0] };
+  guild.members = { fetch: async () => i.member };
+  await panel.react(reaction, { id: '321' });
+  i.member.roles.cache.clear();
+  await panel.react(reaction, i.user);
+  assert.equal(catalogWeaponEmoji(icons, weapon).id, '222');
+  i.member.roles.cache.set(ids.roles.adm, true);
+  await panel.react(reaction, i.user);
+  assert.equal(catalogWeaponEmoji(icons, weapon).id, '111');
 });

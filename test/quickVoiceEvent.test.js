@@ -260,6 +260,7 @@ test('publishes and starts once through the real services after a Discord public
   assert.match(chat[0].content, /1 Healer.*1 Suporte.*5 DPS/);
   assert.ok(chat[0].content.includes(`<#${eventVoiceId}>`));
   assert.ok(chat[0].content.includes(`/${event.message_channel_id}/${event.message_id}`));
+  assert.equal(repo.getPersistentMessage('quick-notice:' + event.id).message_id, [...stored.keys()][0]);
   assert.ok(!chat[0].content.includes(ids.channels.waitingVoice));
   assert.doesNotMatch(chat[0].content, /Membro escolhe a arma/);
   assert.deepEqual(moved.sort(), [[message.author.id, eventVoiceId], [f.dps[0], eventVoiceId]].sort());
