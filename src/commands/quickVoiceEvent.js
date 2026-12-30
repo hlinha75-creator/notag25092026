@@ -94,6 +94,7 @@ function createHandler({ service = events, wait = delay, getEvent = eventsRepo.g
       event = await service.createEventFromFields({
         client: message.client, guild: message.guild, guildId: message.guild.id, user: message.author
       }, eventFields(request, voice, confirmed, startsAt));
+      require('../modules/events/quickNotice').track(event.id, announcement.id);
       if (!event.message_id) {
         await announcement.edit({
           content: 'O Discord ainda não confirmou a publicação. Se o evento aparecer, use **Iniciar** na publicação.',

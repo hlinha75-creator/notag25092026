@@ -1,5 +1,9 @@
 # Changelog
 
+## Painel de armas e avisos do !quickevent
+
+O painel aceita reação do administrador que escolheu a arma. O aviso de início ficava no canal porque apenas o cartão era rastreado. Agora o bot guarda o ID do aviso e confere o encerramento antes da remoção. Na inicialização, só recupera avisos recentes com vínculo inequívoco.
+
 ## Personalizado completo
 
 - Armas agora podem manter emoji e imagem ao mesmo tempo. Emojis removidos ou recriados são reconciliados por ID e nome normalizado; correspondências ambíguas pedem escolha antes da publicação.

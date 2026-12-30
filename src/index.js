@@ -115,6 +115,8 @@ client.on('shardResume', (shardId, replayedEvents) => {
 
 client.once('clientReady', () => {
   if (env.nodeEnv === 'production' && require('./runtime/buildInfo').readBuildInfo()?.variant === 'release') {
+    require('./modules/events/quickNotice').scan(client)
+      .catch(error => console.error('Falha ao verificar avisos antigos:', error));
     require('./modules/events/emojiPanel').ensurePanel(client.guilds.cache.get(ids.guildId))
       .catch(error => console.error('Falha ao preparar #emoji:', error));
   }
@@ -235,6 +237,7 @@ client.once('clientReady', () => {
     {
       intervalMs: 60 * 60 * 1000,
       tasks: [
+        backgroundTask(() => require('./modules/events/quickNotice').retry(client), 'Falha ao limpar avisos rápidos:'),
         recurring.eventRoles,
         recurring.balanceBackup,
         backgroundTask(() => operations.postDailyAdminReportIfNeeded(client), 'Falha ao enviar relatorio diario ADM:'),

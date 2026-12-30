@@ -1,5 +1,11 @@
 # Testes de regressão
 
+## Emojis por reação e avisos do !quickevent
+
+- Base local a3aad5b, Windows, Node 22.22.3. Antes, o cargo Staff abria a seleção e faltava o módulo de limpeza. O comando editava a contagem sem registrar a mensagem junto ao evento. A versão de produção depende de confirmação após publicação.
+- Após a correção, `node --test test/emojiPanel.test.js test/quickNotice.test.js test/quickVoiceEvent.test.js` passou 12/12 com SQLite temporário e Discord simulado. Inclui perda de cargo, reação de terceiro, reenvio, vínculo persistido, recuperação no início, evento ativo, aviso sem vínculo, falha e repetição.
+- Verificação local com `npm test` (261/261), `npm run test:syntax`, `npm run test:repository` e `git diff --check`. Após o envio, validar no Discord o seletor, a reação e o painel fixo. A recuperação inicial confere até 100 mensagens recentes.
+
 ## Painel privado de emojis e call do evento rápido
 
 - Verificação local com `npm test` (260/260), `npm run test:syntax` (265 arquivos), `npm run test:repository` e `git diff --check`. A revisão da galeria no cliente Discord depende da publicação da versão com o painel.
