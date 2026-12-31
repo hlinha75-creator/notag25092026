@@ -1,3 +1,4 @@
+const { dpsAvailability } = require('./dpsAvailability');
 const { createHash } = require('node:crypto');
 const { fetchEventMessageChannel, findEventPublication, findStoredEventPublication } = require('./eventPublication');
 const { cachedGuildEmojis, catalogWeaponEmoji, escapeLabel } = require('./personalizedCatalog');
@@ -1964,25 +1965,14 @@ function customEventDpsWeaponOptions(eventId, discordId) {
   const active = repo.listParticipants(eventId).filter((participant) => (
     participant.role === 'dps' && !participant.is_spectator && !participant.is_paused
   ));
-  const others = active.filter((participant) => participant.discord_id !== discordId);
-  if (others.length >= Number(event.dps_slots || 0)) return [];
-  const current = active.find((participant) => participant.discord_id === discordId);
-  const used = (key) => others.filter((participant) => participant.custom_weapon_key === key).length;
-  const missingMandatory = pool.filter((weapon) => weapon.mandatory && used(weapon.weapon_key) === 0).length;
-  const remainingAfter = Number(event.dps_slots || 0) - others.length - 1;
-  return pool.filter((weapon) => (
-    used(weapon.weapon_key) < Number(weapon.max_quantity)
-    && (weapon.mandatory || remainingAfter >= missingMandatory)
-  )).map((weapon) => {
-    const remaining = Number(weapon.max_quantity) - used(weapon.weapon_key);
-    const isCurrent = current?.custom_weapon_key === weapon.weapon_key;
-    return {
+  return dpsAvailability(event.dps_slots, pool, active, discordId)
+    .filter(option => !option.reason)
+    .map(({ weapon, remaining, current: isCurrent }) => ({
       label: String(`${weapon.weapon_label} — ${remaining}/${weapon.max_quantity} disponível`).slice(0, 100),
       value: `dps_weapon|${weapon.weapon_key}`,
       description: isCurrent ? 'Sua arma atual' : weapon.mandatory ? 'Obrigatória na composição' : 'Arma permitida',
       ...(weapon.emoji_id ? { emoji: { id: weapon.emoji_id, name: weapon.emoji_name || 'arma' } } : {})
-    };
-  });
+    }));
 }
 
 async function joinCustomEventDpsWeapon(interaction, eventId, weaponKey) {
@@ -2029,14 +2019,6 @@ async function joinCustomEventSlot(interaction, eventId, role, slotIndex, weapon
   }
   const participants = repo.listParticipants(eventId);
   const previous = participants.find((participant) => participant.discord_id === interaction.user.id);
-  if (slotEvent) {
-    const primaryId = resolvePrimaryUserId(interaction.user.id);
-    if (participants.some((participant) => participant.discord_id !== interaction.user.id
-      && !participant.is_spectator && !participant.is_paused
-      && resolvePrimaryUserId(participant.discord_id) === primaryId)) {
-      throw new Error('Uma conta vinculada a você já ocupa uma vaga neste evento.');
-    }
-  }
   const occupied = new Set(participants.filter((participant) => (
     !participant.is_spectator
     && !participant.is_paused
@@ -2963,16 +2945,16 @@ async function handleEventPublicationDeleted(message) {
   return event;
 }
 
-function saveLootReview({ eventId, lootTotal, repair, silverBags, taxPercent, evidenceNotes }) {
+const saveLootReview = transaction(({ eventId, lootTotal, repair, silverBags, taxPercent, evidenceNotes }) => {
+  const status = repo.getEvent(eventId)?.status;
+  if (!['running', 'review'].includes(status)) throw new Error('Evento nao esta em revisao.');
+  if (status === 'running') repo.updateEvent(eventId, { status: 'review' });
   const netLoot = calculateNetLoot({ lootTotal, repair, silverBags, taxPercent });
   repo.refreshParticipantSeconds(eventId);
 
-  transaction(() => {
-    repo.upsertReview({ eventId, lootTotal, repair, silverBags, taxPercent, netLoot, status: 'review' });
-    repo.updateReviewMetadata(eventId, { evidence_notes: evidenceNotes || null });
-    recalculatePayouts(eventId);
-    repo.updateEvent(eventId, { status: 'review' });
-  })();
+  repo.upsertReview({ eventId, lootTotal, repair, silverBags, taxPercent, netLoot, status: 'review' });
+  repo.updateReviewMetadata(eventId, { evidence_notes: evidenceNotes || null });
+  recalculatePayouts(eventId);
 
   audit.createAuditLog({
     type: 'event_review_submitted',
@@ -2981,7 +2963,7 @@ function saveLootReview({ eventId, lootTotal, repair, silverBags, taxPercent, ev
     metadata: { lootTotal, repair, silverBags, taxPercent, evidenceNotes }
   });
   return { netLoot };
-}
+});
 
 function createLootReviewCorrectionDraft({ eventId, actorId, reviewMessageId, lootTotal, repair, silverBags, taxPercent, evidenceNotes }) {
   const event = repo.getEvent(eventId);
@@ -3469,8 +3451,19 @@ async function scheduleReviewChannelDeletion(client, eventId, hours = 14) {
 async function cleanupExpiredReviewChannels(client) {
   const expired = repo.listExpiredReviewChannels(new Date().toISOString());
   for (const review of expired) {
-    const channel = await client.channels.fetch(review.review_channel_id).catch(() => null);
-    await channel?.delete(`Revisao ${review.event_code} expirada apos aprovacao financeira`).catch(() => {});
+    try {
+      const channel = await client.channels.fetch(review.review_channel_id);
+      if (!channel) throw new Error('Canal indisponível');
+      await channel.delete(`Revisao ${review.event_code} expirada apos aprovacao financeira`);
+    } catch (error) {
+      if (error.code !== 10003) {
+        console.warn('[revisão] Exclusão pendente para nova tentativa', { eventId: review.event_id, code: error.code || error.name });
+        continue;
+      }
+    }
+    const current = repo.getReview(review.event_id);
+    if (current?.review_channel_id !== review.review_channel_id
+      || current.review_channel_delete_after !== review.review_channel_delete_after) continue;
     repo.updateReviewMetadata(review.event_id, {
       review_channel_id: null,
       review_channel_delete_after: null
@@ -3490,7 +3483,8 @@ function recalculatePayouts(eventId) {
   return payouts;
 }
 
-function editParticipantReview({ eventId, actorId, discordId, role, minutes, reason }) {
+const editParticipantReview = transaction(({ eventId, actorId, discordId, role, minutes, reason }) => {
+  if (repo.getEvent(eventId)?.status !== 'review') throw new Error('Evento nao esta em revisao.');
   const before = repo.getParticipant({ eventId, discordId });
   if (!before) throw new Error('Participante nao encontrado neste evento.');
   const manualSeconds = Math.max(0, Math.round(minutes * 60));
@@ -3505,9 +3499,10 @@ function editParticipantReview({ eventId, actorId, discordId, role, minutes, rea
     reason,
     metadata: { eventId, payouts }
   });
-}
+});
 
-function addParticipantReview({ eventId, actorId, discordId, role, minutes, reason }) {
+const addParticipantReview = transaction(({ eventId, actorId, discordId, role, minutes, reason }) => {
+  if (repo.getEvent(eventId)?.status !== 'review') throw new Error('Evento nao esta em revisao.');
   const before = repo.getParticipant({ eventId, discordId });
   const manualSeconds = Math.max(0, Math.round(minutes * 60));
   repo.upsertParticipant({ eventId, discordId, role, isSpectator: 0 });
@@ -3522,9 +3517,10 @@ function addParticipantReview({ eventId, actorId, discordId, role, minutes, reas
     reason,
     metadata: { eventId, payouts }
   });
-}
+});
 
-function removeParticipantReview({ eventId, actorId, discordId, reason }) {
+const removeParticipantReview = transaction(({ eventId, actorId, discordId, reason }) => {
+  if (repo.getEvent(eventId)?.status !== 'review') throw new Error('Evento nao esta em revisao.');
   const before = repo.getParticipant({ eventId, discordId });
   if (!before) throw new Error('Participante nao encontrado neste evento.');
   repo.removeParticipant({ eventId, discordId });
@@ -3537,7 +3533,7 @@ function removeParticipantReview({ eventId, actorId, discordId, reason }) {
     reason,
     metadata: { eventId, payouts }
   });
-}
+});
 
 const submitEventToFinance = transaction(({ eventId, actorId }) => {
   const event = repo.getEvent(eventId);

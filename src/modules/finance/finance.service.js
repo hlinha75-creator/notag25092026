@@ -164,10 +164,20 @@ function requestPayment({ userId, amount, service, description, evidence }) {
   return repo.createPaymentRequest({ userId, amount, service, description, evidence });
 }
 
-const approveWithdraw = transaction(({ requestId, actorId }) => {
+function checkWithdrawAmount(request, expectedAmount) {
+  // Internal callers may operate on the current snapshot. UI callers must supply the displayed amount.
+  if (expectedAmount !== undefined && String(request.amount) !== String(expectedAmount)) {
+    const error = new Error('Valor do saque desatualizado. Confira o valor atual e confirme novamente antes de pagar.');
+    error.statusCode = 409;
+    throw error;
+  }
+}
+
+const approveWithdraw = transaction(({ requestId, actorId, expectedAmount }) => {
   const request = repo.getWithdrawRequest(requestId);
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (request.status !== 'requested') throw new Error('Solicitacao de saque nao esta solicitada.');
+  checkWithdrawAmount(request, expectedAmount);
   transitionWithdraw(request, 'approved', actorId);
   audit.createAuditLog({
     type: 'withdraw_approved',
@@ -196,12 +206,13 @@ const refuseWithdraw = transaction(({ requestId, actorId }) => {
   return request;
 });
 
-const payWithdraw = transaction(({ requestId, actorId }) => {
+const payWithdraw = transaction(({ requestId, actorId, expectedAmount }) => {
   const request = repo.getWithdrawRequest(requestId);
   if (!request) throw new Error('Solicitacao de saque nao encontrada.');
   if (!['requested', 'approved'].includes(request.status)) {
     throw new Error('Solicitacao de saque nao esta pendente.');
   }
+  checkWithdrawAmount(request, expectedAmount);
   const currentBalance = repo.getBalance(request.user_id);
   if (request.amount > currentBalance) {
     throw new Error(

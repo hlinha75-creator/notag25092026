@@ -54,7 +54,7 @@ function insertTransaction({ type, userId, amount, beforeBalance, afterBalance, 
 }
 
 function listBalances() {
-  return getDatabase()
+  const rows = getDatabase()
     .prepare(`
       SELECT b.discord_id, u.discord_name, u.albion_name, b.balance, b.updated_at AS last_updated
       FROM balances b
@@ -65,12 +65,12 @@ function listBalances() {
       WHERE l.linked_discord_id IS NULL
       ORDER BY COALESCE(u.albion_name, u.discord_name, b.discord_id) COLLATE NOCASE
     `)
-    .all()
-    .map(enrichLinkedBalanceRow);
+    .all();
+  return enrichLinkedBalances(rows);
 }
 
 function listAllBalances() {
-  return getDatabase()
+  const rows = getDatabase()
     .prepare(`
       SELECT discord_id, discord_name, albion_name, balance, last_updated
       FROM (
@@ -105,12 +105,12 @@ function listAllBalances() {
       )
       ORDER BY sort_name COLLATE NOCASE
     `)
-    .all()
-    .map(enrichLinkedBalanceRow);
+    .all();
+  return enrichLinkedBalances(rows);
 }
 
 function listActivePositiveBalances() {
-  return getDatabase()
+  const rows = getDatabase()
     .prepare(`
       SELECT
         COALESCE(u.discord_id, b.discord_id) AS discord_id,
@@ -128,8 +128,8 @@ function listActivePositiveBalances() {
       ORDER BY b.balance DESC,
                COALESCE(u.albion_name, u.discord_name, b.discord_id) COLLATE NOCASE
     `)
-    .all()
-    .map(enrichLinkedBalanceRow);
+    .all();
+  return enrichLinkedBalances(rows);
 }
 
 function listTransactions(limit = 1000) {
@@ -202,22 +202,31 @@ function getPaymentRequest(id) {
   return getDatabase().prepare('SELECT * FROM payment_requests WHERE id = ?').get(id);
 }
 
-function enrichLinkedBalanceRow(row) {
-  if (row.discord_name && row.albion_name) return row;
-  const linkedIds = accountLinks.linkedUserIds(row.discord_id);
-  if (linkedIds.length <= 1) return row;
-  const users = getDatabase()
-    .prepare(`SELECT discord_id, discord_name, albion_name FROM users WHERE discord_id IN (${accountLinks.placeholders(linkedIds)})`)
-    .all(...linkedIds);
-  const best = users.find((user) => user.discord_id === row.discord_id && user.albion_name)
-    || users.find((user) => user.albion_name)
-    || users.find((user) => user.discord_id === row.discord_id && user.discord_name)
-    || users.find((user) => user.discord_name);
-  return {
-    ...row,
-    discord_name: row.discord_name || best?.discord_name || null,
-    albion_name: row.albion_name || best?.albion_name || null
-  };
+function enrichLinkedBalances(rows) {
+  if (rows.every(row => row.discord_name && row.albion_name)) return rows;
+  const names = getDatabase().prepare(`
+    SELECT l.primary_discord_id, u.discord_name, u.albion_name
+    FROM linked_discord_accounts l
+    JOIN users u ON u.discord_id = l.linked_discord_id
+    WHERE l.linked_discord_id <> l.primary_discord_id
+    ORDER BY l.linked_discord_id
+  `).all();
+  const fallback = new Map();
+  for (const user of names) {
+    const best = fallback.get(user.primary_discord_id);
+    if (!best || (!best.albion_name && (user.albion_name || !best.discord_name))) {
+      fallback.set(user.primary_discord_id, user);
+    }
+  }
+  return rows.map(row => {
+    const best = fallback.get(row.discord_id);
+    if (!best || row.albion_name) return row;
+    return {
+      ...row,
+      discord_name: row.discord_name || best.discord_name || null,
+      albion_name: best.albion_name || null
+    };
+  });
 }
 
 module.exports = {

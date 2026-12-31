@@ -77,7 +77,7 @@ function renderOverview(data) {
     metric('Saldo atual', formatSilver(data.overview.balance), `${data.overview.pendingWithdraws} saque(s) pendente(s)`, '#23a55a'),
     metric('Eventos', integer.format(data.overview.events), 'Participações registradas'),
     metric('Tempo ativo', formatDuration(data.overview.activeSeconds), 'Somente como participante', '#d99a43'),
-    metric('Loot recebido', formatSilver(data.overview.lootReceived), 'Eventos aprovados', '#33a7d8')
+    metric('Loot recebido', formatSilver(data.overview.lootReceived), 'Créditos de eventos no saldo', '#33a7d8')
   ].join('');
   document.querySelector('#overview-events').innerHTML = data.events.length ? data.events.slice(0, 5).map((event) => eventCard(event, false)).join('') : empty('Nenhum evento aberto agora.');
   document.querySelector('#overview-transactions').innerHTML = data.finance.transactions.length ? data.finance.transactions.slice(0, 6).map((row) => `

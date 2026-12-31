@@ -1,5 +1,4 @@
 const ids = require('../config/ids');
-const accountLinks = require('../modules/accounts/accountLinks.service');
 const events = require('../modules/events/events.service');
 const eventsRepo = require('../modules/events/events.repository');
 const slotBased = require('../modules/events/slotBasedEvents');
@@ -20,11 +19,6 @@ function specialSignupMode(eventId) {
   return 'standard';
 }
 
-function linkedParticipant(eventId, discordId) {
-  const linkedIds = accountLinks.linkInfo(discordId).linkedIds;
-  return eventsRepo.listParticipants(eventId).find((participant) => linkedIds.includes(participant.discord_id)) || null;
-}
-
 async function interactionFor(client, discordId) {
   const guild = client.guilds.cache?.get(ids.guildId) || await client.guilds.fetch(ids.guildId);
   const member = guild.members.cache?.get(discordId) || await guild.members.fetch(discordId).catch(() => null);
@@ -43,10 +37,7 @@ async function changePortalParticipation(client, { discordId, accessLevel = 'gue
   }
   if (!event || !['created', 'running'].includes(event.status)) throw actionError('Esse evento não está aberto.');
 
-  const existingLinked = linkedParticipant(numericEventId, discordId);
-  if (existingLinked && existingLinked.discord_id !== discordId) {
-    throw actionError('Uma conta Discord vinculada a você já está inscrita neste evento.', 409);
-  }
+  eventsRepo.assertSingleRegistration(numericEventId, discordId);
 
   const interaction = await interactionFor(client, discordId);
   if (action === 'spectate') {

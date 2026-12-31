@@ -1,4 +1,4 @@
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { staffRequestComponents, exactAmount } = require('../modules/finance/withdrawNotice');
 const ids = require('../config/ids');
 const audit = require('../modules/audit/audit.repository');
 const financeRepo = require('../modules/finance/finance.repository');
@@ -17,17 +17,7 @@ function staffRequestContent(request) {
     paid: `Pago${request.paid_by ? ` por <@${request.paid_by}>` : ''}`,
     cancelled: `Cancelado pelo solicitante${request.cancelled_by ? ` <@${request.cancelled_by}>` : ''}`
   }[request.status] || request.status;
-  return `Saque #${request.id} | <@${request.user_id}> | ${formatSilver(request.amount)} | ${status}${note}`;
-}
-
-function staffRequestComponents(request) {
-  if (!['requested', 'approved'].includes(request.status)) return [];
-  return [
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`finance:pay_withdraw:${request.id}`).setLabel('Pagar saque').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`finance:refuse_withdraw:${request.id}`).setLabel('Recusar saque').setStyle(ButtonStyle.Danger)
-    )
-  ];
+  return `Saque #${request.id} | <@${request.user_id}> | ${exactAmount(request.amount)} | ${status}${note}`;
 }
 
 async function syncWithdrawStaffNotice(client, request) {
@@ -37,8 +27,11 @@ async function syncWithdrawStaffNotice(client, request) {
     allowedMentions: { parse: [], users: [], roles: [] }
   };
   if (request.staff_channel_id && request.staff_message_id) {
-    const channel = await client.channels.fetch(request.staff_channel_id).catch(() => null);
-    const message = await channel?.messages?.fetch(request.staff_message_id).catch(() => null);
+    const channel = await client.channels.fetch(request.staff_channel_id);
+    const message = await channel.messages.fetch(request.staff_message_id).catch(error => {
+      if (error.code === 10008) return null;
+      throw error;
+    });
     if (message) {
       await message.edit(payload);
       return message;
@@ -55,36 +48,44 @@ async function syncWithdrawStaffNotice(client, request) {
   return message;
 }
 
+async function withdrawNoticeResult(client, request, actorId, message) {
+  let sent;
+  try {
+    sent = await syncWithdrawStaffNotice(client, request);
+  } catch (error) {
+    console.warn('[saque] Falha ao atualizar aviso no Discord', { requestId: request.id, code: error.code || error.name });
+  }
+  if (!sent) {
+    try {
+      audit.createAuditLog({
+        type: 'withdraw_staff_notice_failed',
+        actorId,
+        targetId: request.user_id,
+        afterValue: request.id,
+        reason: 'Operação salva, mas o aviso financeiro falhou.',
+        metadata: { status: request.status }
+      });
+    } catch (error) {
+      console.error('[saque] Falha ao registrar aviso pendente', { requestId: request.id, code: error.code || error.name });
+    }
+    message += ' Falha no aviso do Discord. Consulte o painel e não repita a operação.';
+  }
+  return { request, staffNotified: Boolean(sent), message };
+}
+
 async function requestPortalWithdraw(client, input) {
   const request = createPortalWithdraw(input);
-  const staffMessage = await syncWithdrawStaffNotice(client, request);
-  if (!staffMessage) {
-    audit.createAuditLog({
-      type: 'withdraw_staff_notice_failed',
-      actorId: input.discordId,
-      targetId: request.user_id,
-      afterValue: request.id,
-      reason: 'Pedido salvo, mas o aviso não pôde ser enviado ao canal financeiro.',
-      metadata: { source: 'portal' }
-    });
-  }
-  return {
-    request,
-    staffNotified: Boolean(staffMessage),
-    message: `Saque #${request.id} de ${formatSilver(request.amount)} enviado para a staff.`
-  };
+  return withdrawNoticeResult(client, request, input.discordId, `Saque #${request.id} de ${formatSilver(request.amount)} registrado para a staff.`);
 }
 
 async function editPortalWithdraw(client, input) {
   const request = editPortalWithdrawRequest(input);
-  await syncWithdrawStaffNotice(client, request);
-  return { request, message: `Saque #${request.id} atualizado para ${formatSilver(request.amount)}.` };
+  return withdrawNoticeResult(client, request, input.discordId, `Saque #${request.id} atualizado para ${formatSilver(request.amount)}.`);
 }
 
 async function cancelPortalWithdraw(client, input) {
   const request = cancelPortalWithdrawRequest(input);
-  await syncWithdrawStaffNotice(client, request);
-  return { request, message: `Saque #${request.id} cancelado. Nenhum saldo foi alterado.` };
+  return withdrawNoticeResult(client, request, input.discordId, `Saque #${request.id} cancelado. Nenhum saldo foi alterado.`);
 }
 
 module.exports = {
@@ -93,5 +94,6 @@ module.exports = {
   requestPortalWithdraw,
   staffRequestComponents,
   staffRequestContent,
-  syncWithdrawStaffNotice
+  syncWithdrawStaffNotice,
+  withdrawNoticeResult
 };

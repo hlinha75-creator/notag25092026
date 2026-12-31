@@ -301,7 +301,7 @@ test('portal solicita saque, avisa a staff e bloqueia duplicidade ou saldo insuf
   assert.equal(staffMessages.length, 1);
   assert.match(staffMessages[0].content, /Saque #\d+.*1\.5m/);
   assert.deepEqual(staffMessages[0].components[0].components.map((button) => button.data.custom_id), [
-    `finance:pay_withdraw:${created.result.request.id}`,
+    `finance:pay_withdraw:${created.result.request.id}:${created.result.request.amount}`,
     `finance:refuse_withdraw:${created.result.request.id}`
   ]);
 
@@ -431,10 +431,16 @@ test('solicitante edita e cancela somente antes da aprovação, e a staff conclu
     Origin: new URL(env.dashboardBaseUrl).origin,
     'Content-Type': 'application/x-www-form-urlencoded'
   };
+  const staleResponse = await fetch(`${base}/api/staff/withdrawals`, {
+    method: 'POST',
+    headers: staffHeaders,
+    body: new URLSearchParams({ csrf: staffSession.csrf, action: 'pay', requestId: secondId, expectedAmount: '100000' })
+  });
+  assert.equal(staleResponse.status, 409);
   const approveResponse = await fetch(`${base}/api/staff/withdrawals`, {
     method: 'POST',
     headers: staffHeaders,
-    body: new URLSearchParams({ csrf: staffSession.csrf, action: 'approve', requestId: secondId })
+    body: new URLSearchParams({ csrf: staffSession.csrf, action: 'approve', requestId: secondId, expectedAmount: '500000' })
   });
   const approved = await approveResponse.json();
   assert.equal(approveResponse.status, 200);
@@ -451,11 +457,13 @@ test('solicitante edita e cancela somente antes da aprovação, e a staff conclu
   const payResponse = await fetch(`${base}/api/staff/withdrawals`, {
     method: 'POST',
     headers: staffHeaders,
-    body: new URLSearchParams({ csrf: staffSession.csrf, action: 'pay', requestId: secondId })
+    body: new URLSearchParams({ csrf: staffSession.csrf, action: 'pay', requestId: secondId, expectedAmount: '500000' })
   });
   const paid = await payResponse.json();
   assert.equal(payResponse.status, 200);
   assert.equal(paid.result.request.status, 'paid');
+  assert.ok(Array.isArray(paid.dashboard.registrations));
+  assert.ok(Object.hasOwn(paid.dashboard, 'memberRoster'));
   assert.equal(db.prepare('SELECT balance FROM balances WHERE discord_id = ?').get(discordId).balance, 1500000);
   assert.equal(directMessages.length >= 2, true);
 });

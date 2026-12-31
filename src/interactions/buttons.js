@@ -1,3 +1,4 @@
+const { staffRequestComponents, exactAmount } = require('../modules/finance/withdrawNotice');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder } = require('discord.js');
 const { can, hasRole, isOwner } = require('../config/permissions');
 const ids = require('../config/ids');
@@ -188,7 +189,7 @@ function truncateInline(value, max = 70) {
 
 function withdrawRequestContent(request, options = {}) {
   const status = options.status || request.status || 'requested';
-  const amount = formatSilver(Math.abs(Number(request.amount || 0)));
+  const amount = exactAmount(request.amount);
   const approvedBy = options.approvedBy || request.reviewed_by;
   const paidBy = options.paidBy || request.paid_by;
   const refusedBy = options.refusedBy || request.reviewed_by;
@@ -1752,12 +1753,7 @@ async function handleButton(interaction) {
         note: draft.note,
         status: 'requested'
       }, { warning: negativeWarning }),
-      components: [
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`finance:pay_withdraw:${request.lastInsertRowid}`).setLabel('Pagar saque').setStyle(ButtonStyle.Success),
-          new ButtonBuilder().setCustomId(`finance:refuse_withdraw:${request.lastInsertRowid}`).setLabel('Recusar saque').setStyle(ButtonStyle.Danger)
-        )
-      ]
+      components: staffRequestComponents({ id: request.lastInsertRowid, amount: draft.amount, status: 'requested' })
     });
     if (staffMessage) {
       financeRepo.setWithdrawStaffMessage({
@@ -1766,7 +1762,9 @@ async function handleButton(interaction) {
         messageId: staffMessage.id
       });
     }
-    return interaction.update({ content: `Saque solicitado para a staff: ${formatSilver(draft.amount)}.`, components: [] });
+    return interaction.update({ content: staffMessage
+      ? `Saque solicitado para a staff: ${formatSilver(draft.amount)}.`
+      : 'Pedido registrado, mas o aviso do Discord falhou. Consulte a staff pelo painel e não repita o pedido.', components: [] });
   }
 
   if (scope === 'finance' && action === 'cancel_withdraw') {
@@ -1887,6 +1885,22 @@ async function handleButton(interaction) {
     if (action === 'pay_withdraw' && !await safeDeferReply(interaction, { flags: MessageFlags.Ephemeral })) return null;
   }
 
+  if (scope === 'finance' && ['approve_withdraw', 'pay_withdraw'].includes(action)) {
+    const current = financeRepo.getWithdrawRequest(Number(id));
+    if (current && ['requested', 'approved'].includes(current.status) && extra !== String(current.amount)) {
+      const refreshed = await interaction.message.edit({
+        content: withdrawRequestContent(current),
+        components: staffRequestComponents(current),
+        allowedMentions: { parse: [] }
+      }).then(() => true, () => false);
+      const content = refreshed
+        ? 'Pedido atualizado. Confira o valor e confirme novamente. Nenhum saldo foi alterado.'
+        : 'Não foi possível atualizar o aviso. Confira o saque no painel. Nenhum saldo foi alterado.';
+      if (action === 'pay_withdraw') return safeEditReply(interaction, { content });
+      return interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    }
+  }
+
   if (scope === 'finance' && ['approve_withdraw', 'refuse_withdraw', 'pay_withdraw'].includes(action) && interaction.message?.id) {
     financeRepo.setWithdrawStaffMessage({
       id: Number(id),
@@ -1909,16 +1923,11 @@ async function handleButton(interaction) {
       await interaction.message.edit({ components: [] }).catch(() => {});
       return interaction.reply({ content: `Esse saque nao esta mais solicitando aprovacao. Status atual: ${request.status}.`, flags: MessageFlags.Ephemeral });
     }
-    finance.approveWithdraw({ requestId: Number(id), actorId: interaction.user.id });
+    finance.approveWithdraw({ requestId: Number(id), actorId: interaction.user.id, expectedAmount: extra ?? null });
     const approvedRequest = financeRepo.getWithdrawRequest(Number(id)) || { ...request, status: 'approved', reviewed_by: interaction.user.id };
     await interaction.message.edit({
       content: withdrawRequestContent(approvedRequest, { approvedBy: interaction.user.id }),
-      components: [
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`finance:pay_withdraw:${id}`).setLabel('Pagar saque').setStyle(ButtonStyle.Success),
-          new ButtonBuilder().setCustomId(`finance:refuse_withdraw:${id}`).setLabel('Recusar saque').setStyle(ButtonStyle.Danger)
-        )
-      ]
+      components: staffRequestComponents(approvedRequest)
     }).catch(() => {});
     return interaction.reply({ content: 'Saque aprovado. O saldo ainda nao foi descontado; use Pagar saque quando pagar.', flags: MessageFlags.Ephemeral });
   }
@@ -1945,7 +1954,7 @@ async function handleButton(interaction) {
   }
 
   if (scope === 'finance' && action === 'pay_withdraw') {
-    const transaction = finance.payWithdraw({ requestId: Number(id), actorId: interaction.user.id });
+    const transaction = finance.payWithdraw({ requestId: Number(id), actorId: interaction.user.id, expectedAmount: extra ?? null });
     await finance.notifyBalanceTransactions({ client: interaction.client, transactions: [transaction] });
     const paidRequest = financeRepo.getWithdrawRequest(Number(id)) || {
       id: Number(id),

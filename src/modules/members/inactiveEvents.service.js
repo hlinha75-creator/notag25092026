@@ -1,3 +1,5 @@
+const { publicNoticePayload } = require('./inactivityNotice');
+const { fetchGuildMembersWithRetry } = require('../../utils/guildMembers');
 const { createExpiringStore } = require('../../runtime/expiringStore');
 const {
   ActionRowBuilder,
@@ -168,22 +170,6 @@ async function postPublicNotice(client, result, { fromRole, toRole }) {
   const channel = await client.channels.fetch(ids.channels.inactivityNotice).catch(() => null);
   if (!channel?.isTextBased()) return;
   await channel.send(publicNoticePayload(changed.length, { fromRole, toRole }));
-}
-
-function publicNoticePayload(total, { fromRole, toRole }) {
-  return {
-    content: [
-      'ℹ️ **ATUALIZAÇÃO DE CARGOS**',
-      '',
-      `**${total} ${total === 1 ? 'conta teve' : 'contas tiveram'}** o cargo ajustado de **${fromRole}** para **${toRole}**, conforme as regras de participação da comunidade.`,
-      '',
-      'Essa atualização não é punição. Os detalhes são enviados por mensagem privada quando o Discord permite o contato.',
-      `Para recuperar o cargo, acesse <#${ids.channels.register}>, atualize seu registro e volte a participar de eventos ou calls da guilda.`,
-      '',
-      'Se você acredita que houve algum engano, procure a staff.'
-    ].join('\n'),
-    allowedMentions: { parse: [] }
-  };
 }
 
 async function notifyMemberRoleChange(member, { fromRole, toRole }) {
@@ -370,33 +356,6 @@ function expiryLabel(preview) {
   const date = new Date(preview.expiresAt);
   if (Number.isNaN(date.getTime())) return 'breve';
   return date.toISOString().slice(0, 16).replace('T', ' UTC ');
-}
-
-async function fetchGuildMembersWithRetry(guild) {
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      return await guild.members.fetch();
-    } catch (error) {
-      const retryAfter = retryAfterMs(error);
-      if (!retryAfter || attempt === 3) {
-        throw new Error('Discord limitou a busca da lista de membros. Tente novamente em alguns segundos.');
-      }
-      await sleep(retryAfter + 1000);
-    }
-  }
-  throw new Error('Discord limitou a busca da lista de membros. Tente novamente em alguns segundos.');
-}
-
-function retryAfterMs(error) {
-  const direct = Number(error?.data?.retry_after ?? error?.retry_after ?? error?.retryAfter ?? 0);
-  if (Number.isFinite(direct) && direct > 0) return Math.ceil(direct * 1000);
-  const match = String(error?.message || '').match(/retry after ([\d.]+) seconds/i);
-  if (!match) return 0;
-  return Math.ceil(Number(match[1]) * 1000);
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function previewId() {
