@@ -192,6 +192,19 @@ async function staffDashboardPayload(client, access) {
   };
 }
 
+// A refresh failure must not invalidate a committed staff action.
+async function completedStaffAction(client, result) {
+  try {
+    return { result, dashboard: await staffDashboardPayload(client, { full: true }) };
+  } catch (error) {
+    console.warn('[painel] Consulta após operação concluída falhou', { code: error.code || error.name });
+    return {
+      result: { ...result, message: result.message + ' Atualize o painel. Não repita a operação.' },
+      dashboard: null
+    };
+  }
+}
+
 function configuredForOAuth() {
   return Boolean(env.discordClientId && env.discordClientSecret && env.dashboardSessionSecret && env.dashboardBaseUrl);
 }
@@ -464,12 +477,13 @@ function createRequestHandler(client, options = {}) {
         }
         try {
           const result = await manageStaffWithdraw(client, {
+            expectedAmount: form.get('expectedAmount'),
             actorId: session.id,
             requestId: form.get('requestId'),
             action: form.get('action')
           });
           const renewedSession = createSession(session, env.dashboardSessionSecret);
-          return json(res, 200, { result, dashboard: getDashboardData() }, isProduction, {
+          return json(res, 200, await completedStaffAction(client, result), isProduction, {
             'Set-Cookie': cookie(SESSION_COOKIE, renewedSession, { maxAge: SESSION_MAX_AGE_SECONDS, secure: secureCookie })
           });
         } catch (error) {
@@ -512,7 +526,7 @@ function createRequestHandler(client, options = {}) {
             reason: form.get('reason')
           });
           const renewedSession = createSession(session, env.dashboardSessionSecret);
-          return json(res, 200, { result, dashboard: getDashboardData() }, isProduction, {
+          return json(res, 200, await completedStaffAction(client, result), isProduction, {
             'Set-Cookie': cookie(SESSION_COOKIE, renewedSession, { maxAge: SESSION_MAX_AGE_SECONDS, secure: secureCookie })
           });
         } catch (error) {

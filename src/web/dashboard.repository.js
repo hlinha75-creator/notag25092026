@@ -415,7 +415,7 @@ function getDashboardData() {
     },
     operations: {
       activeEvents: scalar("SELECT COUNT(*) AS value FROM events WHERE status IN ('created', 'running', 'review', 'pending_payment')"),
-      reviewsPending: scalar("SELECT COUNT(*) AS value FROM event_reviews WHERE status IN ('draft', 'submitted')"),
+      reviewsPending: scalar("SELECT COUNT(*) AS value FROM events WHERE status IN ('review', 'pending_payment')"),
       registrationsPending: scalar("SELECT COUNT(*) AS value FROM registrations WHERE status = 'pending'"),
       paymentRequestsPending: tableExists('payment_requests')
         ? scalar("SELECT COUNT(*) AS value FROM payment_requests WHERE status = 'requested'") : 0,

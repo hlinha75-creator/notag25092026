@@ -46,12 +46,12 @@ async function handleVoiceStateUpdate(oldState, newState) {
     if (newEvent) {
       const participant = repo.getParticipant({ eventId: newEvent.id, discordId: userId });
       if (!participant) {
-        repo.upsertParticipant({
-          eventId: newEvent.id,
-          discordId: userId,
-          role: 'spectator',
-          isSpectator: 1
-        });
+        try {
+          repo.upsertParticipant({ eventId: newEvent.id, discordId: userId, role: 'spectator', isSpectator: 1 });
+        } catch (error) {
+          if (error.code === 'LINKED_PARTICIPANT') return;
+          throw error;
+        }
         audit.createAuditLog({
           type: 'event_auto_spectator_voice_join',
           actorId: userId,

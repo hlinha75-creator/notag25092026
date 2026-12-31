@@ -1,3 +1,4 @@
+const { dpsAvailability } = require('./dpsAvailability');
 const { getDatabase, transaction } = require('../../database/connection');
 
 function nextEventCode() {
@@ -416,7 +417,24 @@ function transitionEventStatus({ eventId, expectedStatus, status }) {
     .run(status, eventId, expectedStatus);
 }
 
-function upsertParticipant({
+function assertSingleRegistration(eventId, discordId) {
+  const conflict = getDatabase().prepare(`
+    SELECT 1 FROM event_participants ep
+    LEFT JOIN linked_discord_accounts existing ON existing.linked_discord_id = ep.discord_id
+    WHERE ep.event_id = ? AND ep.discord_id <> ?
+      AND COALESCE(existing.primary_discord_id, ep.discord_id) =
+        COALESCE((SELECT primary_discord_id FROM linked_discord_accounts WHERE linked_discord_id = ?), ?)
+    LIMIT 1
+  `).get(eventId, discordId, discordId, discordId);
+  if (conflict) {
+    const error = new Error('Uma conta Discord vinculada a você já está inscrita neste evento.');
+    error.code = 'LINKED_PARTICIPANT';
+    error.statusCode = 409;
+    throw error;
+  }
+}
+
+const upsertParticipant = transaction(({
   eventId,
   discordId,
   role,
@@ -425,7 +443,9 @@ function upsertParticipant({
   customSlotIndex = null,
   customWeaponKey = null,
   joinedAt = new Date().toISOString()
-}) {
+}) => {
+  // Preserve existing rows even when two accounts were linked after registration.
+  if (!getParticipant({ eventId, discordId })) assertSingleRegistration(eventId, discordId);
   return getDatabase()
     .prepare(`
       INSERT INTO event_participants
@@ -443,7 +463,7 @@ function upsertParticipant({
         END
     `)
     .run(eventId, discordId, role, isSpectator ? 1 : 0, isPaused ? 1 : 0, customSlotIndex, customWeaponKey, joinedAt);
-}
+});
 
 function removeParticipant({ eventId, discordId }) {
   return getDatabase().prepare('DELETE FROM event_participants WHERE event_id = ? AND discord_id = ?').run(eventId, discordId);
@@ -848,14 +868,9 @@ function assignCustomDpsWeapon({ eventId, discordId, weaponKey }) {
       WHERE event_id = ? AND role = 'dps' AND is_spectator = 0 AND is_paused = 0
     `).all(eventId);
     const others = active.filter((participant) => participant.discord_id !== discordId);
-    if (others.length >= Number(event.dps_slots || 0)) return { assigned: false, reason: 'full' };
-    const used = (key) => others.filter((participant) => participant.custom_weapon_key === key).length;
-    if (used(weaponKey) >= Number(selected.max_quantity)) return { assigned: false, reason: 'stock' };
-    const missingMandatory = pool.filter((weapon) => weapon.mandatory && used(weapon.weapon_key) === 0).length;
-    const remainingAfter = Number(event.dps_slots || 0) - others.length - 1;
-    if (!selected.mandatory && remainingAfter < missingMandatory) {
-      return { assigned: false, reason: 'mandatory' };
-    }
+    const { reason } = dpsAvailability(event.dps_slots, pool, active, discordId)
+      .find(option => option.weapon.weapon_key === weaponKey);
+    if (reason) return { assigned: false, reason };
     const current = active.find((participant) => participant.discord_id === discordId);
     const occupiedIndexes = new Set(others.map((participant) => Number(participant.custom_slot_index)).filter(Boolean));
     const slotIndex = Number(current?.custom_slot_index) || Array.from(
@@ -923,6 +938,7 @@ function listWorldBossAssignments(eventId) {
 
 function assignWorldBossSlot({ eventId, slotKey, discordId, removeSlotKeys = [] }) {
   return transaction(() => {
+    assertSingleRegistration(eventId, discordId);
     const occupied = getDatabase()
       .prepare('SELECT * FROM world_boss_assignments WHERE event_id = ? AND slot_key = ?')
       .get(eventId, slotKey);
@@ -1176,6 +1192,7 @@ function listExpiredReviewChannels(nowIso) {
 }
 
 module.exports = {
+  assertSingleRegistration,
   isQuickVoiceEvent,
   listUnconfirmedPersonalizedEvents,
   sumApprovedEventTax,

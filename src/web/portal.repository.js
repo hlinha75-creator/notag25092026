@@ -1,3 +1,4 @@
+const { dpsAvailability } = require('../modules/events/dpsAvailability');
 const { getDatabase } = require('../database/connection');
 const accountLinks = require('../modules/accounts/accountLinks.service');
 const financeRepo = require('../modules/finance/finance.repository');
@@ -100,6 +101,15 @@ function getPortalData(discordId, accessLevel = 'guest', privileged = false) {
     ORDER BY id DESC LIMIT 20
   `).all(link.primaryId);
 
+  const totals = db.prepare(`
+    SELECT COUNT(*) AS events, COALESCE(SUM(COALESCE(manual_seconds, calculated_seconds, 0)), 0) AS activeSeconds
+    FROM event_participants WHERE discord_id IN (${idsSql}) AND is_spectator = 0
+  `).get(...linkedIds);
+  const lootReceived = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) FROM balance_transactions
+    WHERE user_id IN (${idsSql}) AND type = 'event_payout' AND reference_type = 'event'
+  `).pluck().get(...linkedIds);
+
   const eventHistory = db.prepare(`
     SELECT e.id, e.event_code, e.title, e.location, e.scheduled_time, e.status,
            e.started_at, e.ended_at, ep.role, ep.is_spectator,
@@ -131,7 +141,7 @@ function getPortalData(discordId, accessLevel = 'guest', privileged = false) {
 
   const openEventIds = eventRows.map((event) => event.id);
   const openParticipants = openEventIds.length ? db.prepare(`
-    SELECT ep.event_id, ep.discord_id, ep.role, ep.is_spectator, ep.custom_slot_index, ep.joined_at,
+    SELECT ep.event_id, ep.discord_id, ep.role, ep.is_spectator, ep.is_paused, ep.custom_weapon_key, ep.custom_slot_index, ep.joined_at,
            COALESCE(u.albion_name, u.discord_name, ep.discord_id) AS display_name
     FROM event_participants ep
     LEFT JOIN users u ON u.discord_id = ep.discord_id
@@ -193,27 +203,17 @@ function getPortalData(discordId, accessLevel = 'guest', privileged = false) {
         .filter((slot) => slot.available)
       : [];
     const eventDpsPool = customDpsWeapons.filter((weapon) => weapon.event_id === event.id);
-    const ownActive = ownParticipation && !ownParticipation.is_spectator && !ownParticipation.is_paused
-      ? ownParticipation
-      : null;
-    const otherDps = activeParticipants.filter((participant) => (
-      participant.role === 'dps' && !linkedIds.includes(participant.discord_id)
-    ));
-    const usedDpsWeapon = (key) => otherDps.filter((participant) => participant.custom_weapon_key === key).length;
-    const missingMandatory = eventDpsPool.filter((weapon) => weapon.mandatory && usedDpsWeapon(weapon.weapon_key) === 0).length;
-    const remainingAfter = roles.dps.slots - otherDps.length - 1;
-    const dynamicDpsSlots = signupMode === 'custom' && eventDpsPool.length > 0 && otherDps.length < roles.dps.slots
-      ? eventDpsPool.filter((weapon) => (
-        usedDpsWeapon(weapon.weapon_key) < Number(weapon.max_quantity)
-        && (weapon.mandatory || remainingAfter >= missingMandatory)
-      )).map((weapon) => ({
-        role: 'dps',
-        weaponKey: weapon.weapon_key,
-        dynamic: true,
-        label: `DPS — ${weapon.weapon_label} (${Number(weapon.max_quantity) - usedDpsWeapon(weapon.weapon_key)}/${weapon.max_quantity} disponível)`,
-        current: ownActive?.role === 'dps' && ownActive.custom_weapon_key === weapon.weapon_key,
-        available: true
-      }))
+    const dynamicDpsSlots = signupMode === 'custom' && eventDpsPool.length
+      ? dpsAvailability(roles.dps.slots, eventDpsPool, activeParticipants.filter(p => p.role === 'dps'), discordId)
+        .filter(option => !option.reason)
+        .map(({ weapon, remaining, current }) => ({
+          role: 'dps',
+          weaponKey: weapon.weapon_key,
+          dynamic: true,
+          label: `DPS — ${weapon.weapon_label} (${remaining}/${weapon.max_quantity} disponível)`,
+          current,
+          available: true
+        }))
       : [];
     const customSlots = [...fixedCustomSlots, ...dynamicDpsSlots];
     return {
@@ -242,9 +242,9 @@ function getPortalData(discordId, accessLevel = 'guest', privileged = false) {
     registration,
     overview: {
       balance,
-      events: eventHistory.filter((row) => !row.is_spectator).length,
-      activeSeconds: eventHistory.reduce((total, row) => total + Number(row.seconds || 0), 0),
-      lootReceived: eventHistory.reduce((total, row) => total + Number(row.payout_amount || 0), 0),
+      events: totals.events,
+      activeSeconds: totals.activeSeconds,
+      lootReceived,
       pendingWithdraws: withdraws.filter((row) => ['requested', 'approved'].includes(row.status)).length,
       pendingPayments: paymentRequests.filter((row) => row.status === 'requested').length
     },

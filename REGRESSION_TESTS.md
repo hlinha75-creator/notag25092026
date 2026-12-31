@@ -1,5 +1,28 @@
 # Testes de regressão
 
+## Auditoria de consistência do bot e painel — 31/12/2026
+
+### Histórico de problemas
+
+Base local `44e1a49` da main, após auditoria inicial em `a83dcb9`. A revisão de produção não foi consultada. Reprodução em Windows, Node 22.23.5, SQLite temporário e Discord simulado. Nenhum dado de produção foi alterado.
+
+- 01. Formulários antigos podiam recalcular o split após aprovação. A gravação e a auditoria passam a integrar a transação do recálculo. A alteração de participantes exige revisão e a gravação inicial continua aceitando o fluxo de evento em andamento. Falha intermediária reverte minutos e valores.
+- 02. O pedido podia mudar depois de exibido. O painel e os botões levam o valor exato para conferência na transação. Valor divergente ou ausente exige nova confirmação. Um botão antigo atualiza o aviso sem pagar. A recusa continua sem débito.
+- 03 e 04. Discord indisponível podia deixar o pedido salvo ou pago apesar da resposta de erro. O aviso é tratado separadamente e a staff deve conferir o histórico antes de repetir. Não há reenvio automático. A repetição da baixa permanece bloqueada.
+- 05 e 06. A consulta não carregava pausa e arma. Portal, bot e reserva usam o mesmo cálculo de estoque DPS. Pausados não ocupam vagas.
+- 07. A conta secundária podia ocupar outra vaga pelo Discord. O registro em transação valida o grupo vinculado, inclusive para espectador, sem modificar inscrições históricas. A reserva de World Boss também verifica o grupo antes de alterar vagas.
+- 08. A página de 50 registros limitava os totais e incluía split em revisão. Contagem e tempo usam todas as participações não espectadoras. Loot recebido soma créditos de evento no ledger, incluindo contas vinculadas. O painel conta estados de evento em revisão e aguardando pagamento.
+- 09. Falhas de exclusão apagavam a referência do canal. Apenas sucesso ou canal inexistente autorizam a limpeza. Em erro transitório o próximo ciclo tenta novamente.
+- 10. As respostas de eventos e saques perdiam fila e lista da guilda. O painel recebe os mesmos campos da leitura completa. Em falha de atualização após a operação, a interface mantém os dados anteriores e pede atualização.
+
+### Evidência de regressão e desempenho
+
+- `node --test test/auditConsistency.test.js` na cópia de `44e1a49` com o novo teste apresentou 13 falhas e 1 aprovação. O teste de avisos e retentativas caracteriza o comportamento preservado antes da extração. Na versão corrigida, 14/14. A amostra com 100 saldos adicionais usou 434 preparações SQL antes da otimização intermediária e 2 depois, sem cache de saldos.
+- `node --test test/auditConsistency.test.js test/webDashboard.test.js test/notag.local.test.js` passou 55/55. A asserção HTTP do item 10 falhou antes da correção. Há cobertura de valor divergente, processo novo com a mesma fixture, falha parcial e repetição. Dois testes detectaram perda do retorno de listTransactions durante a refatoração. O retorno foi restaurado e a contagem de débitos passou a ser verificada.
+- A auditoria npm apontou alertas em ws e semver. O lockfile passou a resolver ws 8.23.4 e semver 7.8.6. `npm ci --engine-strict`, `npm audit --omit=dev --audit-level=high` (zero vulnerabilidades) e `npm test` (275/275) aprovados.
+- `npm run test:coverage` passou 275/275 com 61,63% das linhas, 74,00% das ramificações e 69,30% das funções. `npm run test:syntax` aprovou 272 arquivos, `npm run test:repository` aprovou 350 arquivos e `git diff --cached --check` não apontou problemas.
+- Sem deploy, interação real no Discord ou validação de produção. Na próxima publicação autorizada, conferir o valor exato em um pedido de teste, a atualização do aviso antigo sem débito, a disponibilidade das armas e a permanência dos cadastros no painel.
+
 ## Emojis por reação e avisos do !quickevent
 
 - Base local a3aad5b, Windows, Node 22.22.3. Antes, o cargo Staff abria a seleção e faltava o módulo de limpeza. O comando editava a contagem sem registrar a mensagem junto ao evento. A versão de produção depende de confirmação após publicação.

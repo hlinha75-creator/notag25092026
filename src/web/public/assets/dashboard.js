@@ -451,7 +451,7 @@ function renderOperations(operations) {
 
 function withdrawActionButtons(request) {
   if (['requested', 'approved'].includes(request.status)) {
-    return `<button class="button button-success staff-withdraw-action" type="button" data-action="pay" data-request-id="${request.id}">Marcar como pago</button><button class="button button-danger staff-withdraw-action" type="button" data-action="refuse" data-request-id="${request.id}">Recusar saque</button>`;
+    return `<button class="button button-success staff-withdraw-action" type="button" data-action="pay" data-amount="${request.amount}" data-request-id="${request.id}">Marcar como pago</button><button class="button button-danger staff-withdraw-action" type="button" data-action="refuse" data-request-id="${request.id}">Recusar saque</button>`;
   }
   return '';
 }
@@ -464,7 +464,7 @@ function renderWithdrawRequests(withdrawals) {
     return `
     <div class="staff-withdraw-row ${exceedsBalance ? 'withdraw-over-balance' : ''}">
       <div class="staff-withdraw-main"><strong>Saque #${request.id} · ${escapeHtml(request.member_name)}</strong><small>${formatDate(request.created_at)}${request.note ? ` · ${escapeHtml(request.note)}` : ''}</small></div>
-      <div class="staff-withdraw-values"><b>${escapeHtml(formatSilver(request.amount))}</b><small>Saldo: ${escapeHtml(formatSilver(request.current_balance))}</small>${exceedsBalance ? '<em>Pedido acima do saldo disponível</em>' : ''}</div>
+      <div class="staff-withdraw-values"><b>${escapeHtml(formatExactSilver(request.amount))}</b><small>Saldo: ${escapeHtml(formatSilver(request.current_balance))}</small>${exceedsBalance ? '<em>Pedido acima do saldo disponível</em>' : ''}</div>
       <div>${badge(request.status)}</div>
       <div class="staff-withdraw-actions">${withdrawActionButtons(request)}</div>
     </div>`;
@@ -557,16 +557,17 @@ function showStaffFinanceFeedback(message, error = false) {
 async function manageStaffWithdrawal(button) {
   const action = button.dataset.action;
   const requestId = button.dataset.requestId;
+  const expectedAmount = button.dataset.amount;
   const prompts = {
-    pay: `Confirmar que o saque #${requestId} já foi entregue? O valor será descontado do saldo agora.`,
+    pay: `Confirmar que o saque #${requestId} de ${formatExactSilver(expectedAmount)} já foi entregue? O valor será descontado do saldo agora.`,
     refuse: `Recusar o saque #${requestId}? Nenhum saldo será alterado.`
   };
   if (prompts[action] && !window.confirm(prompts[action])) return;
   button.disabled = true;
   const previousScrollY = window.scrollY;
   try {
-    const body = await postForm('/api/staff/withdrawals', { requestId, action });
-    state.data = body.dashboard;
+    const body = await postForm('/api/staff/withdrawals', { requestId, action, expectedAmount });
+    state.data = body.dashboard ?? state.data;
     state.lastLoadedAt = Date.now();
     render(state.data);
     switchView('finance', { scroll: false });
@@ -967,7 +968,7 @@ async function submitStaffEventForm(event) {
       ...formValues(form),
       action: state.editingEventId ? 'edit' : 'create'
     });
-    state.data = response.dashboard;
+    state.data = response.dashboard ?? state.data;
     render(state.data);
     showEventFeedback(response.result.message);
     resetStaffEventForm();
@@ -1002,7 +1003,7 @@ async function handleStaffEventAction(event) {
   button.disabled = true;
   try {
     const response = await postForm('/api/staff/events', { action, eventId });
-    state.data = response.dashboard;
+    state.data = response.dashboard ?? state.data;
     render(state.data);
     showEventFeedback(response.result.message);
   } catch (error) {
@@ -1019,7 +1020,7 @@ async function submitFinishEventForm(event) {
   submit.disabled = true;
   try {
     const response = await postForm('/api/staff/events', { ...formValues(form), action: 'finish' });
-    state.data = response.dashboard;
+    state.data = response.dashboard ?? state.data;
     render(state.data);
     showEventFeedback(response.result.message);
     document.querySelector('#finish-event-dialog').close();

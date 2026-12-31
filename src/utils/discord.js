@@ -4,9 +4,9 @@ async function safeSend(client, channelId, payload) {
   try {
     const channel = await client.channels.fetch(channelId);
     if (!channel?.isTextBased()) return null;
-    return channel.send(normalizePayload(payload));
+    return await channel.send(normalizePayload(payload));
   } catch (error) {
-    console.error(`Falha ao enviar mensagem no canal ${channelId}:`, error);
+    console.error('Falha ao enviar mensagem no Discord', { code: error.code || error.name });
     return null;
   }
 }
