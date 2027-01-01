@@ -20,3 +20,9 @@
 - Mantenha somente `notag` rodando. Deixe `notag-hml-8d4a61` desligado entre ensaios. Teste em cópia local sintética por padrão. Use a homologação remota quando a validação depender da Discloud e use navegador ou Discord desktop quando precisar comprovar a interação real alterada.
 - Preserve a persistência e a recuperação de eventos e sessões, a recuperação da revisão e dos relatórios, as transações financeiras, as contas vinculadas e a proteção contra pagamento duplicado. Após erro ou timeout de pagamento, confira o ledger antes de repetir.
 - Preserve o snapshot antes de migrações pendentes, o CSV diário de saldos e os backups existentes. Confira espaço antes de publicar uma migração. O PR #14 e o arquivador automático permanecem pausados e dependem de autorização própria para serem retomados.
+
+## Autonomia operacional com Lucas
+
+- Ao receber autorização para uma tarefa ou lote, conduza até o resultado verificado. Faça as conferências, resolva falhas recuperáveis dentro do escopo e guarde os detalhes técnicos no registro protegido da execução. Envie um resumo curto ao concluir. Interrompa apenas quando uma decisão de Lucas for necessária e diga exatamente qual.
+- Depois de aprovada e publicada, a política de retenção autoriza o arquivador a retirar, por ciclo, o mínimo de snapshots excedentes necessário para recuperar a reserva. Revalide elegibilidade, hashes e recuperação das cópias criptografadas no computador e no pendrive. Preserve os snapshots protegidos. Em falha de destino, preserve o original, sinalize cedo e tente no próximo ciclo.
+- A autorização de pagamentos identifica os eventos. Conclua e concilie o lote sem nova confirmação entre eventos. Após erro ou timeout, leia o ledger antes de repetir. Novos pagamentos, merge, deploy e restauração de produção exigem autorização separada. O registro destas regras não amplia autorizações anteriores.
